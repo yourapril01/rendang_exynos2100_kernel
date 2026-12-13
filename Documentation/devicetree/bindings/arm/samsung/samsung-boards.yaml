@@ -224,6 +224,12 @@ properties:
               - winlink,e850-96                 # WinLink E850-96
           - const: samsung,exynos850
 
+      - description: Exynos9810 based boards
+        items:
+          - enum:
+              - samsung,crownlte               # Samsung Galaxy Note9
+          - const: samsung,exynos9810
+
       - description: Exynos Auto v9 based boards
         items:
           - enum:

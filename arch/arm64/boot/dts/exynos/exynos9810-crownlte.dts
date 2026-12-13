@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: GPL-2.0
+
+/dts-v1/;
+#include "exynos9810.dtsi"
+
+/ {
+	model = "Samsung Galaxy Note9";
+	compatible = "samsung,crownlte", "samsung,exynos9810";
+	chassis-type = "handset";
+
+	aliases {
+		serial0 = &serial_0;
+	};
+
+	chosen {
+		stdout-path = &serial_0;
+	};
+
+	memory@80000000 {
+		device_type = "memory";
+		reg = <0x0 0x80000000 0x80000000>,
+		      <0x1 0x00000000 0x80000000>,
+		      <0x1 0x80000000 0x80000000>;
+	};
+};
+
+&serial_0 {
+	status = "okay";
+};
