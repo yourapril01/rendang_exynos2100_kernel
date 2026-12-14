@@ -27,6 +27,7 @@ properties:
       - samsung,exynos5420-tmu-ext-triminfo
       - samsung,exynos5433-tmu
       - samsung,exynos7-tmu
+      - samsung,exynos9810-tmu
 
   clocks:
     minItems: 1
@@ -116,6 +117,23 @@ allOf:
           items:
             - const: tmu_apbif
             - const: tmu_sclk
+        reg:
+          minItems: 1
+          maxItems: 1
+
+  - if:
+      properties:
+        compatible:
+          contains:
+            const: samsung,exynos9810-tmu
+    then:
+      properties:
+        clocks:
+          minItems: 1
+          maxItems: 1
+        clock-names:
+          items:
+            - const: tmu_apbif
         reg:
           minItems: 1
           maxItems: 1

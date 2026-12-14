@@ -22,6 +22,32 @@
 		      <0x1 0x00000000 0x80000000>,
 		      <0x1 0x80000000 0x80000000>;
 	};
+
+	thermal-zones {
+		tmu-big-thermal {
+			polling-delay-passive = <250>;
+			polling-delay = <1000>;
+			thermal-sensors = <&tmu>;
+
+			trips {
+				tmu_big_alert: tmu-big-alert {
+					temperature = <85000>;
+					hysteresis = <2000>;
+					type = "passive";
+				};
+
+				tmu_big_crit: tmu-big-crit {
+					temperature = <115000>;
+					hysteresis = <0>;
+					type = "critical";
+				};
+			};
+		};
+	};
+};
+
+&tmu {
+	status = "okay";
 };
 
 &serial_0 {

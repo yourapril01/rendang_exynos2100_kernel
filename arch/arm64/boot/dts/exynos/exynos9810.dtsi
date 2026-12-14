@@ -263,6 +263,21 @@
 			clock-names = "fin_pll", "mct";
 		};
 
+		/*
+		 * TMU (thermal management unit).  Each block exposes a set of
+		 * sensors; only sensor 0 is wired up for now.  The clock is the
+		 * CMU_PERIS BUSIF_TMU gate.
+		 */
+		tmu: tmu@10070000 {
+			compatible = "samsung,exynos9810-tmu";
+			reg = <0x10070000 0x700>;
+			interrupts = <GIC_SPI 478 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&cmu_peris CLK_GOUT_BUSIF_TMU_PCLK>;
+			clock-names = "tmu_apbif";
+			#thermal-sensor-cells = <0>;
+			status = "disabled";
+		};
+
 		pinctrl_alive: pinctrl@14050000 {
 			compatible = "samsung,exynos9810-pinctrl";
 			reg = <0x14050000 0x1000>;

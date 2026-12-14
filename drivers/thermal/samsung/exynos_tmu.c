@@ -119,6 +119,13 @@
 #define EXYNOS_FIRST_POINT_TRIM			25
 #define EXYNOS_SECOND_POINT_TRIM		85
 
+/* Exynos9810 specific registers (sensor 0 of a TMU block) */
+#define EXYNOS9810_TMU_REG_TRIMINFO(p)	(((p) <= 7) ? (p) * 4 : \
+					 0x400 + ((p) - 8) * 4)
+#define EXYNOS9810_TMU_TEMP_MASK		0x1ff
+#define EXYNOS9810_TRIMINFO_85_SHIFT		9
+#define EXYNOS9810_TMU_CALIB_SEL_SHIFT		23
+
 #define EXYNOS_NOISE_CANCEL_MODE		4
 
 #define MCELSIUS	1000
@@ -133,6 +140,7 @@ enum soc_type {
 	SOC_ARCH_EXYNOS5420_TRIMINFO,
 	SOC_ARCH_EXYNOS5433,
 	SOC_ARCH_EXYNOS7,
+	SOC_ARCH_EXYNOS9810,
 };
 
 /**
@@ -232,11 +240,15 @@ static int code_to_temp(struct exynos_tmu_data *data, u16 temp_code)
 static void sanitize_temp_error(struct exynos_tmu_data *data, u32 trim_info)
 {
 	u16 tmu_temp_mask =
-		(data->soc == SOC_ARCH_EXYNOS7) ? EXYNOS7_TMU_TEMP_MASK
-						: EXYNOS_TMU_TEMP_MASK;
+		(data->soc == SOC_ARCH_EXYNOS7 ||
+		 data->soc == SOC_ARCH_EXYNOS9810) ? EXYNOS7_TMU_TEMP_MASK
+						   : EXYNOS_TMU_TEMP_MASK;
+	u8 trim85_shift =
+		(data->soc == SOC_ARCH_EXYNOS9810) ? EXYNOS9810_TRIMINFO_85_SHIFT
+						   : EXYNOS_TRIMINFO_85_SHIFT;
 
 	data->temp_error1 = trim_info & tmu_temp_mask;
-	data->temp_error2 = ((trim_info >> EXYNOS_TRIMINFO_85_SHIFT) &
+	data->temp_error2 = ((trim_info >> trim85_shift) &
 				EXYNOS_TMU_TEMP_MASK);
 
 	if (!data->temp_error1 ||
@@ -246,7 +258,7 @@ static void sanitize_temp_error(struct exynos_tmu_data *data, u32 trim_info)
 
 	if (!data->temp_error2)
 		data->temp_error2 =
-			(data->efuse_value >> EXYNOS_TRIMINFO_85_SHIFT) &
+			(data->efuse_value >> trim85_shift) &
 			EXYNOS_TMU_TEMP_MASK;
 }
 
@@ -355,8 +367,9 @@ static void exynos_tmu_update_temp(struct exynos_tmu_data *data, int reg_off,
 	u32 th;
 
 	tmu_temp_mask =
-		(data->soc == SOC_ARCH_EXYNOS7) ? EXYNOS7_TMU_TEMP_MASK
-						: EXYNOS_TMU_TEMP_MASK;
+		(data->soc == SOC_ARCH_EXYNOS7 ||
+		 data->soc == SOC_ARCH_EXYNOS9810) ? EXYNOS7_TMU_TEMP_MASK
+						   : EXYNOS_TMU_TEMP_MASK;
 
 	th = readl(data->base + reg_off);
 	th &= ~(tmu_temp_mask << bit_off);
@@ -633,6 +646,46 @@ static void exynos7_tmu_control(struct platform_device *pdev, bool on)
 	writel(con, data->base + EXYNOS_TMU_REG_CONTROL);
 }
 
+static void exynos9810_tmu_initialize(struct platform_device *pdev)
+{
+	struct exynos_tmu_data *data = platform_get_drvdata(pdev);
+	unsigned int trim_info;
+
+	trim_info = readl(data->base + EXYNOS9810_TMU_REG_TRIMINFO(0));
+
+	/* The calibration type is carried in bit 23 of the trim word. */
+	if (trim_info & BIT(EXYNOS9810_TMU_CALIB_SEL_SHIFT))
+		data->cal_type = TYPE_TWO_POINT_TRIMMING;
+	else
+		data->cal_type = TYPE_ONE_POINT_TRIMMING;
+
+	sanitize_temp_error(data, trim_info);
+}
+
+static void exynos9810_tmu_control(struct platform_device *pdev, bool on)
+{
+	struct exynos_tmu_data *data = platform_get_drvdata(pdev);
+	unsigned int con;
+
+	/*
+	 * The bootloader has already programmed the trim-derived analogue
+	 * settings (VREF, slope, averaging) into CONTROL/CONTROL1.  Only gate
+	 * the core here so that those values are preserved.
+	 */
+	con = readl(data->base + EXYNOS_TMU_REG_CONTROL);
+	if (on)
+		con |= BIT(EXYNOS_TMU_CORE_EN_SHIFT);
+	else
+		con &= ~BIT(EXYNOS_TMU_CORE_EN_SHIFT);
+	writel(con, data->base + EXYNOS_TMU_REG_CONTROL);
+}
+
+static int exynos9810_tmu_read(struct exynos_tmu_data *data)
+{
+	return readw(data->base + EXYNOS_TMU_REG_CURRENT_TEMP) &
+		EXYNOS9810_TMU_TEMP_MASK;
+}
+
 static int exynos_get_temp(struct thermal_zone_device *tz, int *temp)
 {
 	struct exynos_tmu_data *data = thermal_zone_device_priv(tz);
@@ -671,7 +724,8 @@ static u32 get_emul_con_reg(struct exynos_tmu_data *data, unsigned int val,
 
 		val &= ~(EXYNOS_EMUL_TIME_MASK << EXYNOS_EMUL_TIME_SHIFT);
 		val |= (EXYNOS_EMUL_TIME << EXYNOS_EMUL_TIME_SHIFT);
-		if (data->soc == SOC_ARCH_EXYNOS7) {
+		if (data->soc == SOC_ARCH_EXYNOS7 ||
+		    data->soc == SOC_ARCH_EXYNOS9810) {
 			val &= ~(EXYNOS7_EMUL_DATA_MASK <<
 				EXYNOS7_EMUL_DATA_SHIFT);
 			val |= (temp_to_code(data, temp) <<
@@ -701,7 +755,8 @@ static void exynos4412_tmu_set_emulation(struct exynos_tmu_data *data,
 		emul_con = EXYNOS5260_EMUL_CON;
 	else if (data->soc == SOC_ARCH_EXYNOS5433)
 		emul_con = EXYNOS5433_TMU_EMUL_CON;
-	else if (data->soc == SOC_ARCH_EXYNOS7)
+	else if (data->soc == SOC_ARCH_EXYNOS7 ||
+		 data->soc == SOC_ARCH_EXYNOS9810)
 		emul_con = EXYNOS7_TMU_REG_EMUL_CON;
 	else
 		emul_con = EXYNOS_EMUL_CON;
@@ -782,7 +837,8 @@ static void exynos4210_tmu_clear_irqs(struct exynos_tmu_data *data)
 	if (data->soc == SOC_ARCH_EXYNOS5260) {
 		tmu_intstat = EXYNOS5260_TMU_REG_INTSTAT;
 		tmu_intclear = EXYNOS5260_TMU_REG_INTCLEAR;
-	} else if (data->soc == SOC_ARCH_EXYNOS7) {
+	} else if (data->soc == SOC_ARCH_EXYNOS7 ||
+		   data->soc == SOC_ARCH_EXYNOS9810) {
 		tmu_intstat = EXYNOS7_TMU_REG_INTPEND;
 		tmu_intclear = EXYNOS7_TMU_REG_INTPEND;
 	} else if (data->soc == SOC_ARCH_EXYNOS5433) {
@@ -833,6 +889,9 @@ static const struct of_device_id exynos_tmu_match[] = {
 	}, {
 		.compatible = "samsung,exynos7-tmu",
 		.data = (const void *)SOC_ARCH_EXYNOS7,
+	}, {
+		.compatible = "samsung,exynos9810-tmu",
+		.data = (const void *)SOC_ARCH_EXYNOS9810,
 	},
 	{ },
 };
@@ -943,6 +1002,29 @@ static int exynos_map_dt_data(struct platform_device *pdev)
 		data->reference_voltage = 17;
 		data->efuse_value = 75;
 		data->min_efuse_value = 15;
+		data->max_efuse_value = 100;
+		break;
+	case SOC_ARCH_EXYNOS9810:
+		/*
+		 * Only sensor 0 of each TMU block is modelled for now.  The
+		 * threshold/IRQ register layout of sensor 0 is identical to
+		 * Exynos7, so those callbacks are reused; only trim handling,
+		 * core gating and the temperature read differ.
+		 */
+		data->tmu_set_low_temp = exynos7_tmu_set_low_temp;
+		data->tmu_set_high_temp = exynos7_tmu_set_high_temp;
+		data->tmu_disable_low = exynos7_tmu_disable_low;
+		data->tmu_disable_high = exynos7_tmu_disable_high;
+		data->tmu_set_crit_temp = exynos7_tmu_set_crit_temp;
+		data->tmu_initialize = exynos9810_tmu_initialize;
+		data->tmu_control = exynos9810_tmu_control;
+		data->tmu_read = exynos9810_tmu_read;
+		data->tmu_set_emulation = exynos4412_tmu_set_emulation;
+		data->tmu_clear_irqs = exynos4210_tmu_clear_irqs;
+		data->gain = 0;
+		data->reference_voltage = 0;
+		data->efuse_value = 55;
+		data->min_efuse_value = 40;
 		data->max_efuse_value = 100;
 		break;
 	default:

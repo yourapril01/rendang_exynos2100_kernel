@@ -18,7 +18,7 @@
 	(CLK_GOUT_BLK_PERIC0_UID_XIU_P_PERIC0_IPCLKPORT_ACLK + 1)
 #define CLKS_NR_PERIC1			\
 	(CLK_GOUT_BLK_PERIC1_UID_XIU_P_PERIC1_IPCLKPORT_ACLK + 1)
-#define CLKS_NR_PERIS			(CLK_GOUT_MCT_PCLK + 1)
+#define CLKS_NR_PERIS			(CLK_GOUT_BUSIF_TMU_PCLK + 1)
 
 /* ---- CMU_TOP ------------------------------------------------------------- */
 
@@ -1263,10 +1263,12 @@ CLK_OF_DECLARE(exynos9810_cmu_peric1, "samsung,exynos9810-cmu-peric1",
 #define CLK_CON_DIV_CLKCMU_PERIS_BUS			0x18c0
 #define CLK_CON_GAT_GATE_CLKCMU_PERIS_BUS		0x20c8
 #define CLK_CON_GAT_GOUT_BLK_PERIS_UID_MCT_IPCLKPORT_PCLK	0x2020
+#define CLK_CON_GAT_GOUT_BLK_PERIS_UID_BUSIF_TMU_IPCLKPORT_PCLK	0x2014
 
 static const unsigned long peris_clk_regs[] __initconst = {
 	CLK_CON_GAT_GATE_CLKCMU_PERIS_BUS,
 	CLK_CON_GAT_GOUT_BLK_PERIS_UID_MCT_IPCLKPORT_PCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIS_UID_BUSIF_TMU_IPCLKPORT_PCLK,
 };
 
 /* List of parent clocks for Muxes in CMU_PERIS */
@@ -1297,6 +1299,9 @@ static const struct samsung_gate_clock peris_gate_clks[] __initconst = {
 	GATE(CLK_GOUT_MCT_PCLK, "gout_mct_pclk",
 	     "mout_clkcmu_peris_bus_user",
 	     CLK_CON_GAT_GOUT_BLK_PERIS_UID_MCT_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BUSIF_TMU_PCLK, "gout_busif_tmu_pclk",
+	     "mout_clkcmu_peris_bus_user",
+	     CLK_CON_GAT_GOUT_BLK_PERIS_UID_BUSIF_TMU_IPCLKPORT_PCLK, 21, 0, 0),
 };
 
 static const struct samsung_cmu_info peris_cmu_info __initconst = {
