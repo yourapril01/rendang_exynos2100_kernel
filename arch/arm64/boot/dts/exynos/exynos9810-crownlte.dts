@@ -27,3 +27,45 @@
 &serial_0 {
 	status = "okay";
 };
+
+/*
+ * PERIC0 I2C buses. Both are wired to chips that have no driver in this tree
+ * yet (touchscreen on USI03, grip sensor on USI03_I2C); the adapters are
+ * enabled so the USI wrapper, pin muxing and 9810 timing path are exercised
+ * at boot.
+ */
+&pinctrl_peric0 {
+	hsi2c_touch_bus: hsi2c-touch-bus-pins {
+		samsung,pins = "gpp1-4", "gpp1-5";
+		samsung,pin-function = <2>;
+		samsung,pin-pud = <0>;
+		samsung,pin-drv = <0>;
+	};
+
+	hsi2c_grip_bus: hsi2c-grip-bus-pins {
+		samsung,pins = "gpp1-6", "gpp1-7";
+		samsung,pin-function = <3>;
+		samsung,pin-pud = <0>;
+		samsung,pin-drv = <0>;
+	};
+};
+
+&usi_touch {
+	status = "okay";
+};
+
+&hsi2c_touch {
+	pinctrl-names = "default";
+	pinctrl-0 = <&hsi2c_touch_bus>;
+	status = "okay";
+};
+
+&usi_grip {
+	status = "okay";
+};
+
+&hsi2c_grip {
+	pinctrl-names = "default";
+	pinctrl-0 = <&hsi2c_grip_bus>;
+	status = "okay";
+};

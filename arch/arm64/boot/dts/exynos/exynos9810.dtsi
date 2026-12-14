@@ -2,6 +2,7 @@
 
 #include <dt-bindings/interrupt-controller/arm-gic.h>
 #include <dt-bindings/clock/exynos9810.h>
+#include <dt-bindings/soc/samsung,exynos-usi.h>
 
 / {
 	compatible = "samsung,exynos9810";
@@ -337,6 +338,72 @@
 				 <&cmu_peric0 CLK_GOUT_BLK_PERIC0_UID_UART_DBG_IPCLKPORT_IPCLK>;
 			clock-names = "uart", "clk_uart_baud0";
 			status = "disabled";
+		};
+
+		/*
+		 * PERIC0 USI protocol selectors. Unlike the USIv2 wrapper these
+		 * are plain 32-bit SW_CONF registers in the PERIC0 block, one per
+		 * USI instance, so each is described as its own syscon.
+		 */
+		sysreg_peric0_usi03: syscon@1041101c {
+			compatible = "samsung,exynos9810-peric0-usi-sysreg", "syscon";
+			reg = <0x1041101c 0x4>;
+		};
+
+		/* USI03 as HSI2C: touchscreen bus, SPI 404. */
+		usi_touch: usi@104b00c0 {
+			compatible = "samsung,exynos9810-usi";
+			reg = <0x104b00c0 0x20>;
+			clocks = <&cmu_peric0 CLK_GOUT_CLK_PERIC0_USI03_USI>,
+				 <&cmu_peric0 CLK_DOUT_CLK_PERIC0_USI03_USI>;
+			clock-names = "pclk", "ipclk";
+			samsung,sysreg = <&sysreg_peric0_usi03 0>;
+			samsung,mode = <USI_V2_I2C>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+			ranges;
+			status = "disabled";
+
+			hsi2c_touch: i2c@104b0000 {
+				compatible = "samsung,exynos9810-hsi2c";
+				reg = <0x104b0000 0xc0>;
+				interrupts = <GIC_SPI 404 IRQ_TYPE_LEVEL_HIGH>;
+				#address-cells = <1>;
+				#size-cells = <0>;
+				clocks = <&cmu_peric0 CLK_DOUT_CLK_PERIC0_USI03_USI>,
+					 <&cmu_peric0 CLK_GOUT_CLK_PERIC0_USI03_USI>;
+				clock-names = "hsi2c", "hsi2c_pclk";
+				clock-frequency = <400000>;
+				status = "disabled";
+			};
+		};
+
+		/* USI03_I2C: fixed-function I2C channel, SPI 405. */
+		usi_grip: usi@104c00c0 {
+			compatible = "samsung,exynos9810-usi";
+			reg = <0x104c00c0 0x20>;
+			clocks = <&cmu_peric0 CLK_GOUT_CLK_PERIC0_USI_I2C>,
+				 <&cmu_peric0 CLK_DOUT_CLK_PERIC0_USI_I2C>;
+			clock-names = "pclk", "ipclk";
+			samsung,mode = <USI_V2_I2C>;
+			samsung,no-sw-conf;
+			#address-cells = <1>;
+			#size-cells = <1>;
+			ranges;
+			status = "disabled";
+
+			hsi2c_grip: i2c@104c0000 {
+				compatible = "samsung,exynos9810-hsi2c";
+				reg = <0x104c0000 0xc0>;
+				interrupts = <GIC_SPI 405 IRQ_TYPE_LEVEL_HIGH>;
+				#address-cells = <1>;
+				#size-cells = <0>;
+				clocks = <&cmu_peric0 CLK_DOUT_CLK_PERIC0_USI_I2C>,
+					 <&cmu_peric0 CLK_GOUT_CLK_PERIC0_USI_I2C>;
+				clock-names = "hsi2c", "hsi2c_pclk";
+				clock-frequency = <400000>;
+				status = "disabled";
+			};
 		};
 	};
 };
