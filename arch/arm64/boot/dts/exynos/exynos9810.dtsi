@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0
 
 #include <dt-bindings/interrupt-controller/arm-gic.h>
+#include <dt-bindings/clock/exynos9810.h>
 
 / {
 	compatible = "samsung,exynos9810";
@@ -178,7 +179,8 @@
 		ranges = <0x0 0x0 0x0 0x20000000>;
 
 		chipid@10000000 {
-			compatible = "samsung,exynos850-chipid";
+			compatible = "samsung,exynos9810-chipid",
+				     "samsung,exynos850-chipid";
 			reg = <0x10000000 0x100>;
 		};
 
@@ -195,12 +197,25 @@
 						 IRQ_TYPE_LEVEL_HIGH)>;
 		};
 
-		cmu: clock-controller@15a80000 {
-			compatible = "samsung,exynos9810-clock";
-			reg = <0x15a80000 0x8000>;
+		cmu_top: clock-controller@1a240000 {
+			compatible = "samsung,exynos9810-cmu-top";
+			reg = <0x1a240000 0x8000>;
 			#clock-cells = <1>;
+
 			clocks = <&oscclk>;
 			clock-names = "oscclk";
+		};
+
+		cmu_peric0: clock-controller@10400000 {
+			compatible = "samsung,exynos9810-cmu-peric0";
+			reg = <0x10400000 0x8000>;
+			#clock-cells = <1>;
+
+			clocks = <&oscclk>,
+				 <&cmu_top CLK_DOUT_CLKCMU_PERIC0_BUS>,
+				 <&cmu_top CLK_DOUT_CLKCMU_PERIC0_IP>;
+			clock-names = "oscclk", "dout_clkcmu_peric0_bus",
+				      "dout_clkcmu_peric0_ip";
 		};
 
 		pinctrl_alive: pinctrl@14050000 {
@@ -212,6 +227,11 @@
 				compatible = "samsung,exynos850-wakeup-eint",
 					     "samsung,exynos7-wakeup-eint";
 			};
+		};
+
+		pmu_system_controller: system-controller@14060000 {
+			compatible = "samsung,exynos9810-pmu", "syscon";
+			reg = <0x14060000 0x10000>;
 		};
 
 		pinctrl_aud: pinctrl@17c60000 {
@@ -266,10 +286,11 @@
 		};
 
 		serial_0: serial@10440000 {
-			compatible = "samsung,exynos850-uart";
+			compatible = "samsung,exynos9810-uart";
 			reg = <0x10440000 0x100>;
 			interrupts = <GIC_SPI 397 IRQ_TYPE_LEVEL_HIGH>;
-			clocks = <&oscclk>, <&oscclk>;
+			clocks = <&cmu_peric0 CLK_GOUT_BLK_PERIC0_UID_UART_DBG_IPCLKPORT_PCLK>,
+				 <&cmu_peric0 CLK_GOUT_BLK_PERIC0_UID_UART_DBG_IPCLKPORT_IPCLK>;
 			clock-names = "uart", "clk_uart_baud0";
 			status = "disabled";
 		};

@@ -1,0 +1,669 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Common Clock Framework support for Exynos9810 SoC.
+ */
+
+#include <linux/clk-provider.h>
+#include <linux/of.h>
+#include <linux/platform_device.h>
+
+#include <dt-bindings/clock/exynos9810.h>
+
+#include "clk.h"
+#include "clk-exynos-arm64.h"
+
+/* NOTE: Must be equal to the last clock ID increased by one */
+#define CLKS_NR_TOP			(CLK_GOUT_CLKCMU_PERIC0_IP + 1)
+#define CLKS_NR_PERIC0			\
+	(CLK_GOUT_BLK_PERIC0_UID_XIU_P_PERIC0_IPCLKPORT_ACLK + 1)
+
+/* ---- CMU_TOP ------------------------------------------------------------- */
+
+/* Register Offset definitions for CMU_TOP (0x1a240000) */
+#define PLL_LOCKTIME_PLL_SHARED0	0x0004
+#define PLL_LOCKTIME_PLL_SHARED2	0x000c
+#define PLL_CON0_PLL_SHARED0		0x0120
+#define PLL_CON0_PLL_SHARED2		0x0220
+#define CLK_CON_MUX_MUX_CLKCMU_PERIC0_BUS	0x10ac
+#define CLK_CON_MUX_MUX_CLKCMU_PERIC0_IP	0x10b0
+#define CLK_CON_DIV_CLKCMU_PERIC0_BUS	0x18b0
+#define CLK_CON_DIV_CLKCMU_PERIC0_IP	0x18b4
+#define CLK_CON_DIV_DIV_PLL_SHARED0_DIV2	0x18d4
+#define CLK_CON_DIV_DIV_PLL_SHARED0_DIV4	0x18dc
+#define CLK_CON_DIV_DIV_PLL_SHARED2_DIV2	0x18ec
+#define CLK_CON_GAT_GATE_CLKCMU_PERIC0_BUS	0x20b8
+#define CLK_CON_GAT_GATE_CLKCMU_PERIC0_IP	0x20bc
+
+static const unsigned long top_clk_regs[] __initconst = {
+	CLK_CON_GAT_GATE_CLKCMU_PERIC0_BUS,
+	CLK_CON_GAT_GATE_CLKCMU_PERIC0_IP,
+};
+
+static const struct samsung_pll_rate_table pll_shared0_rate_table[] __initconst = {
+	PLL_35XX_RATE(26 * MHZ, 2132000000U, 328, 4, 0),
+};
+
+static const struct samsung_pll_rate_table pll_shared2_rate_table[] __initconst = {
+	PLL_35XX_RATE(26 * MHZ, 800000000U, 400, 13, 0),
+};
+
+static const struct samsung_pll_clock top_pll_clks[] __initconst = {
+	PLL(pll_1417x, CLK_FOUT_PLL_SHARED0, "fout_pll_shared0", "oscclk",
+	    PLL_LOCKTIME_PLL_SHARED0, PLL_CON0_PLL_SHARED0,
+	    pll_shared0_rate_table),
+	PLL(pll_1417x, CLK_FOUT_PLL_SHARED2, "fout_pll_shared2", "oscclk",
+	    PLL_LOCKTIME_PLL_SHARED2, PLL_CON0_PLL_SHARED2,
+	    pll_shared2_rate_table),
+};
+
+/* List of parent clocks for Muxes in CMU_TOP */
+PNAME(mout_clkcmu_peric0_bus_p)	= { "dout_pll_shared0_div4",
+				    "dout_pll_shared2_div2" };
+PNAME(mout_clkcmu_peric0_ip_p)	= { "dout_pll_shared0_div4",
+				    "dout_pll_shared2_div2" };
+
+static const struct samsung_mux_clock top_mux_clks[] __initconst = {
+	MUX(CLK_MOUT_CLKCMU_PERIC0_BUS, "mout_clkcmu_peric0_bus",
+	    mout_clkcmu_peric0_bus_p,
+	    CLK_CON_MUX_MUX_CLKCMU_PERIC0_BUS, 0, 1),
+	MUX(CLK_MOUT_CLKCMU_PERIC0_IP, "mout_clkcmu_peric0_ip",
+	    mout_clkcmu_peric0_ip_p,
+	    CLK_CON_MUX_MUX_CLKCMU_PERIC0_IP, 0, 1),
+};
+
+static const struct samsung_div_clock top_div_clks[] __initconst = {
+	DIV(CLK_DOUT_CLKCMU_PERIC0_BUS, "dout_clkcmu_peric0_bus",
+	    "gout_clkcmu_peric0_bus",
+	    CLK_CON_DIV_CLKCMU_PERIC0_BUS, 0, 4),
+	DIV(CLK_DOUT_CLKCMU_PERIC0_IP, "dout_clkcmu_peric0_ip",
+	    "gout_clkcmu_peric0_ip",
+	    CLK_CON_DIV_CLKCMU_PERIC0_IP, 0, 4),
+	DIV(CLK_DOUT_PLL_SHARED0_DIV2, "dout_pll_shared0_div2",
+	    "fout_pll_shared0",
+	    CLK_CON_DIV_DIV_PLL_SHARED0_DIV2, 0, 1),
+	DIV(CLK_DOUT_PLL_SHARED0_DIV4, "dout_pll_shared0_div4",
+	    "dout_pll_shared0_div2",
+	    CLK_CON_DIV_DIV_PLL_SHARED0_DIV4, 0, 1),
+	DIV(CLK_DOUT_PLL_SHARED2_DIV2, "dout_pll_shared2_div2",
+	    "fout_pll_shared2",
+	    CLK_CON_DIV_DIV_PLL_SHARED2_DIV2, 0, 1),
+};
+
+static const struct samsung_gate_clock top_gate_clks[] __initconst = {
+	GATE(CLK_GOUT_CLKCMU_PERIC0_BUS, "gout_clkcmu_peric0_bus",
+	     "mout_clkcmu_peric0_bus",
+	     CLK_CON_GAT_GATE_CLKCMU_PERIC0_BUS, 21, 0, 0),
+	GATE(CLK_GOUT_CLKCMU_PERIC0_IP, "gout_clkcmu_peric0_ip",
+	     "mout_clkcmu_peric0_ip",
+	     CLK_CON_GAT_GATE_CLKCMU_PERIC0_IP, 21, 0, 0),
+};
+
+static const struct samsung_cmu_info top_cmu_info __initconst = {
+	.pll_clks		= top_pll_clks,
+	.nr_pll_clks		= ARRAY_SIZE(top_pll_clks),
+	.mux_clks		= top_mux_clks,
+	.nr_mux_clks		= ARRAY_SIZE(top_mux_clks),
+	.div_clks		= top_div_clks,
+	.nr_div_clks		= ARRAY_SIZE(top_div_clks),
+	.gate_clks		= top_gate_clks,
+	.nr_gate_clks		= ARRAY_SIZE(top_gate_clks),
+	.nr_clk_ids		= CLKS_NR_TOP,
+	.clk_regs		= top_clk_regs,
+	.nr_clk_regs		= ARRAY_SIZE(top_clk_regs),
+};
+
+static void __init exynos9810_cmu_top_init(struct device_node *np)
+{
+	exynos_arm64_register_cmu(NULL, np, &top_cmu_info);
+}
+
+/* Register CMU_TOP early, as it's a dependency for other early domains */
+CLK_OF_DECLARE(exynos9810_cmu_top, "samsung,exynos9810-cmu-top",
+	       exynos9810_cmu_top_init);
+
+/* ---- CMU_PERIC0 ---------------------------------------------------------- */
+
+/* Register Offset definitions for CMU_PERIC0 (0x10400000) */
+#define PLL_CON0_MUX_CLKCMU_PERIC0_BUS_USER	0x0100
+#define PLL_CON0_MUX_CLKCMU_PERIC0_IP_USER	0x0120
+#define CLK_CON_DIV_DIV_CLK_PERIC0_UART_DBG	0x1800
+#define CLK_CON_DIV_DIV_CLK_PERIC0_USI00_USI	0x1804
+#define CLK_CON_DIV_DIV_CLK_PERIC0_USI01_USI	0x1808
+#define CLK_CON_DIV_DIV_CLK_PERIC0_USI02_USI	0x180c
+#define CLK_CON_DIV_DIV_CLK_PERIC0_USI03_USI	0x1810
+#define CLK_CON_DIV_DIV_CLK_PERIC0_USI04_USI	0x1814
+#define CLK_CON_DIV_DIV_CLK_PERIC0_USI05_USI	0x1818
+#define CLK_CON_DIV_DIV_CLK_PERIC0_USI12_USI	0x181c
+#define CLK_CON_DIV_DIV_CLK_PERIC0_USI13_USI	0x1820
+#define CLK_CON_DIV_DIV_CLK_PERIC0_USI14_USI	0x1824
+#define CLK_CON_DIV_DIV_CLK_PERIC0_USI_I2C	0x1828
+#define CLK_CON_GAT_CLK_BLK_PERIC0_UID_PERIC0_CMU_PERIC0_IPCLKPORT_PCLK	0x2000
+#define CLK_CON_GAT_GATE_CLK_PERIC0_UART_DBG	0x2008
+#define CLK_CON_GAT_GATE_CLK_PERIC0_USI00_USI	0x200c
+#define CLK_CON_GAT_GATE_CLK_PERIC0_USI01_USI	0x2010
+#define CLK_CON_GAT_GATE_CLK_PERIC0_USI02_USI	0x2014
+#define CLK_CON_GAT_GATE_CLK_PERIC0_USI03_USI	0x2018
+#define CLK_CON_GAT_GATE_CLK_PERIC0_USI04_USI	0x201c
+#define CLK_CON_GAT_GATE_CLK_PERIC0_USI05_USI	0x2020
+#define CLK_CON_GAT_GATE_CLK_PERIC0_USI12_USI	0x2024
+#define CLK_CON_GAT_GATE_CLK_PERIC0_USI13_USI	0x2028
+#define CLK_CON_GAT_GATE_CLK_PERIC0_USI14_USI	0x202c
+#define CLK_CON_GAT_GATE_CLK_PERIC0_USI_I2C	0x2030
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_AXI2APB_PERIC0P0_IPCLKPORT_ACLK	0x2034
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_AXI2APB_PERIC0P1_IPCLKPORT_ACLK	0x2038
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_GPIO_PERIC0_IPCLKPORT_PCLK	0x203c
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_LHM_AXI_P_PERIC0_IPCLKPORT_I_CLK	0x2040
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_PWM_IPCLKPORT_I_PCLK_S0	0x2044
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_BUSP_IPCLKPORT_CLK	0x2048
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_UART_DBG_IPCLKPORT_CLK	0x204c
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI00_I2C_IPCLKPORT_CLK	0x2050
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI00_USI_IPCLKPORT_CLK	0x2054
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI01_I2C_IPCLKPORT_CLK	0x2058
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI01_USI_IPCLKPORT_CLK	0x205c
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI02_I2C_IPCLKPORT_CLK	0x2060
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI02_USI_IPCLKPORT_CLK	0x2064
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI03_I2C_IPCLKPORT_CLK	0x2068
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI03_USI_IPCLKPORT_CLK	0x206c
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI04_I2C_IPCLKPORT_CLK	0x2070
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI04_USI_IPCLKPORT_CLK	0x2074
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI05_I2C_IPCLKPORT_CLK	0x2078
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI05_USI_IPCLKPORT_CLK	0x207c
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI12_I2C_IPCLKPORT_CLK	0x2080
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI12_USI_IPCLKPORT_CLK	0x2084
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI13_I2C_IPCLKPORT_CLK	0x2088
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI13_USI_IPCLKPORT_CLK	0x208c
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI14_I2C_IPCLKPORT_CLK	0x2090
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI14_USI_IPCLKPORT_CLK	0x2094
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_SYSREG_PERIC0_IPCLKPORT_PCLK	0x2098
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_UART_DBG_IPCLKPORT_IPCLK	0x209c
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_UART_DBG_IPCLKPORT_PCLK	0x20a0
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI00_I2C_IPCLKPORT_IPCLK	0x20a4
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI00_I2C_IPCLKPORT_PCLK	0x20a8
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI00_USI_IPCLKPORT_IPCLK	0x20ac
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI00_USI_IPCLKPORT_PCLK	0x20b0
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI01_I2C_IPCLKPORT_IPCLK	0x20b4
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI01_I2C_IPCLKPORT_PCLK	0x20b8
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI01_USI_IPCLKPORT_IPCLK	0x20bc
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI01_USI_IPCLKPORT_PCLK	0x20c0
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI02_I2C_IPCLKPORT_IPCLK	0x20c4
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI02_I2C_IPCLKPORT_PCLK	0x20c8
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI02_USI_IPCLKPORT_IPCLK	0x20cc
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI02_USI_IPCLKPORT_PCLK	0x20d0
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI03_I2C_IPCLKPORT_IPCLK	0x20d4
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI03_I2C_IPCLKPORT_PCLK	0x20d8
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI03_USI_IPCLKPORT_IPCLK	0x20dc
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI03_USI_IPCLKPORT_PCLK	0x20e0
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI04_I2C_IPCLKPORT_IPCLK	0x20e4
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI04_I2C_IPCLKPORT_PCLK	0x20e8
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI04_USI_IPCLKPORT_IPCLK	0x20ec
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI04_USI_IPCLKPORT_PCLK	0x20f0
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI05_I2C_IPCLKPORT_IPCLK	0x20f4
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI05_I2C_IPCLKPORT_PCLK	0x20f8
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI05_USI_IPCLKPORT_IPCLK	0x20fc
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI05_USI_IPCLKPORT_PCLK	0x2100
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI12_I2C_IPCLKPORT_IPCLK	0x2104
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI12_I2C_IPCLKPORT_PCLK	0x2108
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI12_USI_IPCLKPORT_IPCLK	0x210c
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI12_USI_IPCLKPORT_PCLK	0x2110
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI13_I2C_IPCLKPORT_IPCLK	0x2114
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI13_I2C_IPCLKPORT_PCLK	0x2118
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI13_USI_IPCLKPORT_IPCLK	0x211c
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI13_USI_IPCLKPORT_PCLK	0x2120
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI14_I2C_IPCLKPORT_IPCLK	0x2124
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI14_I2C_IPCLKPORT_PCLK	0x2128
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI14_USI_IPCLKPORT_IPCLK	0x212c
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI14_USI_IPCLKPORT_PCLK	0x2130
+#define CLK_CON_GAT_GOUT_BLK_PERIC0_UID_XIU_P_PERIC0_IPCLKPORT_ACLK	0x2134
+
+static const unsigned long peri_clk_regs[] __initconst = {
+	CLK_CON_GAT_CLK_BLK_PERIC0_UID_PERIC0_CMU_PERIC0_IPCLKPORT_PCLK,
+	CLK_CON_GAT_GATE_CLK_PERIC0_UART_DBG,
+	CLK_CON_GAT_GATE_CLK_PERIC0_USI00_USI,
+	CLK_CON_GAT_GATE_CLK_PERIC0_USI01_USI,
+	CLK_CON_GAT_GATE_CLK_PERIC0_USI02_USI,
+	CLK_CON_GAT_GATE_CLK_PERIC0_USI03_USI,
+	CLK_CON_GAT_GATE_CLK_PERIC0_USI04_USI,
+	CLK_CON_GAT_GATE_CLK_PERIC0_USI05_USI,
+	CLK_CON_GAT_GATE_CLK_PERIC0_USI12_USI,
+	CLK_CON_GAT_GATE_CLK_PERIC0_USI13_USI,
+	CLK_CON_GAT_GATE_CLK_PERIC0_USI14_USI,
+	CLK_CON_GAT_GATE_CLK_PERIC0_USI_I2C,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_AXI2APB_PERIC0P0_IPCLKPORT_ACLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_AXI2APB_PERIC0P1_IPCLKPORT_ACLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_GPIO_PERIC0_IPCLKPORT_PCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_LHM_AXI_P_PERIC0_IPCLKPORT_I_CLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_PWM_IPCLKPORT_I_PCLK_S0,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_BUSP_IPCLKPORT_CLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_UART_DBG_IPCLKPORT_CLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI00_I2C_IPCLKPORT_CLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI00_USI_IPCLKPORT_CLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI01_I2C_IPCLKPORT_CLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI01_USI_IPCLKPORT_CLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI02_I2C_IPCLKPORT_CLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI02_USI_IPCLKPORT_CLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI03_I2C_IPCLKPORT_CLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI03_USI_IPCLKPORT_CLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI04_I2C_IPCLKPORT_CLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI04_USI_IPCLKPORT_CLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI05_I2C_IPCLKPORT_CLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI05_USI_IPCLKPORT_CLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI12_I2C_IPCLKPORT_CLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI12_USI_IPCLKPORT_CLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI13_I2C_IPCLKPORT_CLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI13_USI_IPCLKPORT_CLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI14_I2C_IPCLKPORT_CLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI14_USI_IPCLKPORT_CLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_SYSREG_PERIC0_IPCLKPORT_PCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_UART_DBG_IPCLKPORT_IPCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_UART_DBG_IPCLKPORT_PCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI00_I2C_IPCLKPORT_IPCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI00_I2C_IPCLKPORT_PCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI00_USI_IPCLKPORT_IPCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI00_USI_IPCLKPORT_PCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI01_I2C_IPCLKPORT_IPCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI01_I2C_IPCLKPORT_PCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI01_USI_IPCLKPORT_IPCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI01_USI_IPCLKPORT_PCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI02_I2C_IPCLKPORT_IPCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI02_I2C_IPCLKPORT_PCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI02_USI_IPCLKPORT_IPCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI02_USI_IPCLKPORT_PCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI03_I2C_IPCLKPORT_IPCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI03_I2C_IPCLKPORT_PCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI03_USI_IPCLKPORT_IPCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI03_USI_IPCLKPORT_PCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI04_I2C_IPCLKPORT_IPCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI04_I2C_IPCLKPORT_PCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI04_USI_IPCLKPORT_IPCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI04_USI_IPCLKPORT_PCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI05_I2C_IPCLKPORT_IPCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI05_I2C_IPCLKPORT_PCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI05_USI_IPCLKPORT_IPCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI05_USI_IPCLKPORT_PCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI12_I2C_IPCLKPORT_IPCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI12_I2C_IPCLKPORT_PCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI12_USI_IPCLKPORT_IPCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI12_USI_IPCLKPORT_PCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI13_I2C_IPCLKPORT_IPCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI13_I2C_IPCLKPORT_PCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI13_USI_IPCLKPORT_IPCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI13_USI_IPCLKPORT_PCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI14_I2C_IPCLKPORT_IPCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI14_I2C_IPCLKPORT_PCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI14_USI_IPCLKPORT_IPCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI14_USI_IPCLKPORT_PCLK,
+	CLK_CON_GAT_GOUT_BLK_PERIC0_UID_XIU_P_PERIC0_IPCLKPORT_ACLK,
+};
+
+/* List of parent clocks for Muxes in CMU_PERIC0 */
+PNAME(mout_clkcmu_peric0_bus_user_p)	= { "oscclk",
+				    "dout_clkcmu_peric0_bus" };
+PNAME(mout_clkcmu_peric0_ip_user_p)	= { "oscclk",
+				    "dout_clkcmu_peric0_ip" };
+
+static const struct samsung_mux_clock peri_mux_clks[] __initconst = {
+	MUX(CLK_MOUT_CLKCMU_PERIC0_BUS_USER, "mout_clkcmu_peric0_bus_user",
+	    mout_clkcmu_peric0_bus_user_p,
+	    PLL_CON0_MUX_CLKCMU_PERIC0_BUS_USER, 4, 1),
+	MUX(CLK_MOUT_CLKCMU_PERIC0_IP_USER, "mout_clkcmu_peric0_ip_user",
+	    mout_clkcmu_peric0_ip_user_p,
+	    PLL_CON0_MUX_CLKCMU_PERIC0_IP_USER, 4, 1),
+};
+
+static const struct samsung_div_clock peri_div_clks[] __initconst = {
+	DIV(CLK_DOUT_CLK_PERIC0_UART_DBG, "dout_clk_peric0_uart_dbg",
+	    "gout_clk_peric0_uart_dbg",
+	    CLK_CON_DIV_DIV_CLK_PERIC0_UART_DBG, 0, 4),
+	DIV(CLK_DOUT_CLK_PERIC0_USI00_USI, "dout_clk_peric0_usi00_usi",
+	    "gout_clk_peric0_usi00_usi",
+	    CLK_CON_DIV_DIV_CLK_PERIC0_USI00_USI, 0, 7),
+	DIV(CLK_DOUT_CLK_PERIC0_USI01_USI, "dout_clk_peric0_usi01_usi",
+	    "gout_clk_peric0_usi01_usi",
+	    CLK_CON_DIV_DIV_CLK_PERIC0_USI01_USI, 0, 4),
+	DIV(CLK_DOUT_CLK_PERIC0_USI02_USI, "dout_clk_peric0_usi02_usi",
+	    "gout_clk_peric0_usi02_usi",
+	    CLK_CON_DIV_DIV_CLK_PERIC0_USI02_USI, 0, 4),
+	DIV(CLK_DOUT_CLK_PERIC0_USI03_USI, "dout_clk_peric0_usi03_usi",
+	    "gout_clk_peric0_usi03_usi",
+	    CLK_CON_DIV_DIV_CLK_PERIC0_USI03_USI, 0, 4),
+	DIV(CLK_DOUT_CLK_PERIC0_USI04_USI, "dout_clk_peric0_usi04_usi",
+	    "gout_clk_peric0_usi04_usi",
+	    CLK_CON_DIV_DIV_CLK_PERIC0_USI04_USI, 0, 4),
+	DIV(CLK_DOUT_CLK_PERIC0_USI05_USI, "dout_clk_peric0_usi05_usi",
+	    "gout_clk_peric0_usi05_usi",
+	    CLK_CON_DIV_DIV_CLK_PERIC0_USI05_USI, 0, 7),
+	DIV(CLK_DOUT_CLK_PERIC0_USI12_USI, "dout_clk_peric0_usi12_usi",
+	    "gout_clk_peric0_usi12_usi",
+	    CLK_CON_DIV_DIV_CLK_PERIC0_USI12_USI, 0, 4),
+	DIV(CLK_DOUT_CLK_PERIC0_USI13_USI, "dout_clk_peric0_usi13_usi",
+	    "gout_clk_peric0_usi13_usi",
+	    CLK_CON_DIV_DIV_CLK_PERIC0_USI13_USI, 0, 4),
+	DIV(CLK_DOUT_CLK_PERIC0_USI14_USI, "dout_clk_peric0_usi14_usi",
+	    "gout_clk_peric0_usi14_usi",
+	    CLK_CON_DIV_DIV_CLK_PERIC0_USI14_USI, 0, 4),
+	DIV(CLK_DOUT_CLK_PERIC0_USI_I2C, "dout_clk_peric0_usi_i2c",
+	    "gout_clk_peric0_usi_i2c",
+	    CLK_CON_DIV_DIV_CLK_PERIC0_USI_I2C, 0, 4),
+};
+
+static const struct samsung_gate_clock peri_gate_clks[] __initconst = {
+	GATE(CLK_GOUT_CLK_BLK_PERIC0_UID_PERIC0_CMU_PERIC0_IPCLKPORT_PCLK,
+	     "gout_clk_blk_peric0_uid_peric0_cmu_peric0_ipclkport_pclk",
+	     "mout_clkcmu_peric0_bus_user",
+	     CLK_CON_GAT_CLK_BLK_PERIC0_UID_PERIC0_CMU_PERIC0_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_CLK_PERIC0_UART_DBG, "gout_clk_peric0_uart_dbg",
+	     "mout_clkcmu_peric0_ip_user",
+	     CLK_CON_GAT_GATE_CLK_PERIC0_UART_DBG, 21, 0, 0),
+	GATE(CLK_GOUT_CLK_PERIC0_USI00_USI, "gout_clk_peric0_usi00_usi",
+	     "mout_clkcmu_peric0_ip_user",
+	     CLK_CON_GAT_GATE_CLK_PERIC0_USI00_USI, 21, 0, 0),
+	GATE(CLK_GOUT_CLK_PERIC0_USI01_USI, "gout_clk_peric0_usi01_usi",
+	     "mout_clkcmu_peric0_ip_user",
+	     CLK_CON_GAT_GATE_CLK_PERIC0_USI01_USI, 21, 0, 0),
+	GATE(CLK_GOUT_CLK_PERIC0_USI02_USI, "gout_clk_peric0_usi02_usi",
+	     "mout_clkcmu_peric0_ip_user",
+	     CLK_CON_GAT_GATE_CLK_PERIC0_USI02_USI, 21, 0, 0),
+	GATE(CLK_GOUT_CLK_PERIC0_USI03_USI, "gout_clk_peric0_usi03_usi",
+	     "mout_clkcmu_peric0_ip_user",
+	     CLK_CON_GAT_GATE_CLK_PERIC0_USI03_USI, 21, 0, 0),
+	GATE(CLK_GOUT_CLK_PERIC0_USI04_USI, "gout_clk_peric0_usi04_usi",
+	     "mout_clkcmu_peric0_ip_user",
+	     CLK_CON_GAT_GATE_CLK_PERIC0_USI04_USI, 21, 0, 0),
+	GATE(CLK_GOUT_CLK_PERIC0_USI05_USI, "gout_clk_peric0_usi05_usi",
+	     "mout_clkcmu_peric0_ip_user",
+	     CLK_CON_GAT_GATE_CLK_PERIC0_USI05_USI, 21, 0, 0),
+	GATE(CLK_GOUT_CLK_PERIC0_USI12_USI, "gout_clk_peric0_usi12_usi",
+	     "mout_clkcmu_peric0_ip_user",
+	     CLK_CON_GAT_GATE_CLK_PERIC0_USI12_USI, 21, 0, 0),
+	GATE(CLK_GOUT_CLK_PERIC0_USI13_USI, "gout_clk_peric0_usi13_usi",
+	     "mout_clkcmu_peric0_ip_user",
+	     CLK_CON_GAT_GATE_CLK_PERIC0_USI13_USI, 21, 0, 0),
+	GATE(CLK_GOUT_CLK_PERIC0_USI14_USI, "gout_clk_peric0_usi14_usi",
+	     "mout_clkcmu_peric0_ip_user",
+	     CLK_CON_GAT_GATE_CLK_PERIC0_USI14_USI, 21, 0, 0),
+	GATE(CLK_GOUT_CLK_PERIC0_USI_I2C, "gout_clk_peric0_usi_i2c",
+	     "mout_clkcmu_peric0_ip_user",
+	     CLK_CON_GAT_GATE_CLK_PERIC0_USI_I2C, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_AXI2APB_PERIC0P0_IPCLKPORT_ACLK,
+	     "gout_blk_peric0_uid_axi2apb_peric0p0_ipclkport_aclk",
+	     "mout_clkcmu_peric0_bus_user",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_AXI2APB_PERIC0P0_IPCLKPORT_ACLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_AXI2APB_PERIC0P1_IPCLKPORT_ACLK,
+	     "gout_blk_peric0_uid_axi2apb_peric0p1_ipclkport_aclk",
+	     "mout_clkcmu_peric0_bus_user",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_AXI2APB_PERIC0P1_IPCLKPORT_ACLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_GPIO_PERIC0_IPCLKPORT_PCLK,
+	     "gout_blk_peric0_uid_gpio_peric0_ipclkport_pclk",
+	     "mout_clkcmu_peric0_bus_user",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_GPIO_PERIC0_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_LHM_AXI_P_PERIC0_IPCLKPORT_I_CLK,
+	     "gout_blk_peric0_uid_lhm_axi_p_peric0_ipclkport_i_clk",
+	     "mout_clkcmu_peric0_bus_user",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_LHM_AXI_P_PERIC0_IPCLKPORT_I_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_PWM_IPCLKPORT_I_PCLK_S0,
+	     "gout_blk_peric0_uid_pwm_ipclkport_i_pclk_s0",
+	     "mout_clkcmu_peric0_bus_user",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_PWM_IPCLKPORT_I_PCLK_S0, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_BUSP_IPCLKPORT_CLK,
+	     "gout_blk_peric0_uid_rstnsync_clk_peric0_busp_ipclkport_clk",
+	     "mout_clkcmu_peric0_bus_user",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_BUSP_IPCLKPORT_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_UART_DBG_IPCLKPORT_CLK,
+	     "gout_blk_peric0_uid_rstnsync_clk_peric0_uart_dbg_ipclkport_clk",
+	     "dout_clk_peric0_uart_dbg",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_UART_DBG_IPCLKPORT_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI00_I2C_IPCLKPORT_CLK,
+	     "gout_blk_peric0_uid_rstnsync_clk_peric0_usi00_i2c_ipclkport_clk",
+	     "dout_clk_peric0_usi_i2c",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI00_I2C_IPCLKPORT_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI00_USI_IPCLKPORT_CLK,
+	     "gout_blk_peric0_uid_rstnsync_clk_peric0_usi00_usi_ipclkport_clk",
+	     "dout_clk_peric0_usi00_usi",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI00_USI_IPCLKPORT_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI01_I2C_IPCLKPORT_CLK,
+	     "gout_blk_peric0_uid_rstnsync_clk_peric0_usi01_i2c_ipclkport_clk",
+	     "dout_clk_peric0_usi_i2c",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI01_I2C_IPCLKPORT_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI01_USI_IPCLKPORT_CLK,
+	     "gout_blk_peric0_uid_rstnsync_clk_peric0_usi01_usi_ipclkport_clk",
+	     "dout_clk_peric0_usi01_usi",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI01_USI_IPCLKPORT_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI02_I2C_IPCLKPORT_CLK,
+	     "gout_blk_peric0_uid_rstnsync_clk_peric0_usi02_i2c_ipclkport_clk",
+	     "dout_clk_peric0_usi_i2c",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI02_I2C_IPCLKPORT_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI02_USI_IPCLKPORT_CLK,
+	     "gout_blk_peric0_uid_rstnsync_clk_peric0_usi02_usi_ipclkport_clk",
+	     "dout_clk_peric0_usi02_usi",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI02_USI_IPCLKPORT_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI03_I2C_IPCLKPORT_CLK,
+	     "gout_blk_peric0_uid_rstnsync_clk_peric0_usi03_i2c_ipclkport_clk",
+	     "dout_clk_peric0_usi_i2c",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI03_I2C_IPCLKPORT_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI03_USI_IPCLKPORT_CLK,
+	     "gout_blk_peric0_uid_rstnsync_clk_peric0_usi03_usi_ipclkport_clk",
+	     "dout_clk_peric0_usi03_usi",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI03_USI_IPCLKPORT_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI04_I2C_IPCLKPORT_CLK,
+	     "gout_blk_peric0_uid_rstnsync_clk_peric0_usi04_i2c_ipclkport_clk",
+	     "dout_clk_peric0_usi_i2c",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI04_I2C_IPCLKPORT_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI04_USI_IPCLKPORT_CLK,
+	     "gout_blk_peric0_uid_rstnsync_clk_peric0_usi04_usi_ipclkport_clk",
+	     "dout_clk_peric0_usi04_usi",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI04_USI_IPCLKPORT_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI05_I2C_IPCLKPORT_CLK,
+	     "gout_blk_peric0_uid_rstnsync_clk_peric0_usi05_i2c_ipclkport_clk",
+	     "dout_clk_peric0_usi_i2c",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI05_I2C_IPCLKPORT_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI05_USI_IPCLKPORT_CLK,
+	     "gout_blk_peric0_uid_rstnsync_clk_peric0_usi05_usi_ipclkport_clk",
+	     "dout_clk_peric0_usi05_usi",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI05_USI_IPCLKPORT_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI12_I2C_IPCLKPORT_CLK,
+	     "gout_blk_peric0_uid_rstnsync_clk_peric0_usi12_i2c_ipclkport_clk",
+	     "dout_clk_peric0_usi_i2c",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI12_I2C_IPCLKPORT_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI12_USI_IPCLKPORT_CLK,
+	     "gout_blk_peric0_uid_rstnsync_clk_peric0_usi12_usi_ipclkport_clk",
+	     "dout_clk_peric0_usi12_usi",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI12_USI_IPCLKPORT_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI13_I2C_IPCLKPORT_CLK,
+	     "gout_blk_peric0_uid_rstnsync_clk_peric0_usi13_i2c_ipclkport_clk",
+	     "dout_clk_peric0_usi_i2c",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI13_I2C_IPCLKPORT_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI13_USI_IPCLKPORT_CLK,
+	     "gout_blk_peric0_uid_rstnsync_clk_peric0_usi13_usi_ipclkport_clk",
+	     "dout_clk_peric0_usi13_usi",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI13_USI_IPCLKPORT_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI14_I2C_IPCLKPORT_CLK,
+	     "gout_blk_peric0_uid_rstnsync_clk_peric0_usi14_i2c_ipclkport_clk",
+	     "dout_clk_peric0_usi_i2c",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI14_I2C_IPCLKPORT_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI14_USI_IPCLKPORT_CLK,
+	     "gout_blk_peric0_uid_rstnsync_clk_peric0_usi14_usi_ipclkport_clk",
+	     "dout_clk_peric0_usi14_usi",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_RSTNSYNC_CLK_PERIC0_USI14_USI_IPCLKPORT_CLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_SYSREG_PERIC0_IPCLKPORT_PCLK,
+	     "gout_blk_peric0_uid_sysreg_peric0_ipclkport_pclk",
+	     "mout_clkcmu_peric0_bus_user",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_SYSREG_PERIC0_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_UART_DBG_IPCLKPORT_IPCLK,
+	     "gout_blk_peric0_uid_uart_dbg_ipclkport_ipclk",
+	     "dout_clk_peric0_uart_dbg",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_UART_DBG_IPCLKPORT_IPCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_UART_DBG_IPCLKPORT_PCLK,
+	     "gout_blk_peric0_uid_uart_dbg_ipclkport_pclk",
+	     "mout_clkcmu_peric0_bus_user",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_UART_DBG_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI00_I2C_IPCLKPORT_IPCLK,
+	     "gout_blk_peric0_uid_usi00_i2c_ipclkport_ipclk",
+	     "dout_clk_peric0_usi_i2c",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI00_I2C_IPCLKPORT_IPCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI00_I2C_IPCLKPORT_PCLK,
+	     "gout_blk_peric0_uid_usi00_i2c_ipclkport_pclk",
+	     "mout_clkcmu_peric0_bus_user",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI00_I2C_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI00_USI_IPCLKPORT_IPCLK,
+	     "gout_blk_peric0_uid_usi00_usi_ipclkport_ipclk",
+	     "dout_clk_peric0_usi00_usi",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI00_USI_IPCLKPORT_IPCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI00_USI_IPCLKPORT_PCLK,
+	     "gout_blk_peric0_uid_usi00_usi_ipclkport_pclk",
+	     "mout_clkcmu_peric0_bus_user",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI00_USI_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI01_I2C_IPCLKPORT_IPCLK,
+	     "gout_blk_peric0_uid_usi01_i2c_ipclkport_ipclk",
+	     "dout_clk_peric0_usi_i2c",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI01_I2C_IPCLKPORT_IPCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI01_I2C_IPCLKPORT_PCLK,
+	     "gout_blk_peric0_uid_usi01_i2c_ipclkport_pclk",
+	     "mout_clkcmu_peric0_bus_user",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI01_I2C_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI01_USI_IPCLKPORT_IPCLK,
+	     "gout_blk_peric0_uid_usi01_usi_ipclkport_ipclk",
+	     "dout_clk_peric0_usi01_usi",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI01_USI_IPCLKPORT_IPCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI01_USI_IPCLKPORT_PCLK,
+	     "gout_blk_peric0_uid_usi01_usi_ipclkport_pclk",
+	     "mout_clkcmu_peric0_bus_user",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI01_USI_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI02_I2C_IPCLKPORT_IPCLK,
+	     "gout_blk_peric0_uid_usi02_i2c_ipclkport_ipclk",
+	     "dout_clk_peric0_usi_i2c",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI02_I2C_IPCLKPORT_IPCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI02_I2C_IPCLKPORT_PCLK,
+	     "gout_blk_peric0_uid_usi02_i2c_ipclkport_pclk",
+	     "mout_clkcmu_peric0_bus_user",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI02_I2C_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI02_USI_IPCLKPORT_IPCLK,
+	     "gout_blk_peric0_uid_usi02_usi_ipclkport_ipclk",
+	     "dout_clk_peric0_usi02_usi",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI02_USI_IPCLKPORT_IPCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI02_USI_IPCLKPORT_PCLK,
+	     "gout_blk_peric0_uid_usi02_usi_ipclkport_pclk",
+	     "mout_clkcmu_peric0_bus_user",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI02_USI_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI03_I2C_IPCLKPORT_IPCLK,
+	     "gout_blk_peric0_uid_usi03_i2c_ipclkport_ipclk",
+	     "dout_clk_peric0_usi_i2c",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI03_I2C_IPCLKPORT_IPCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI03_I2C_IPCLKPORT_PCLK,
+	     "gout_blk_peric0_uid_usi03_i2c_ipclkport_pclk",
+	     "mout_clkcmu_peric0_bus_user",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI03_I2C_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI03_USI_IPCLKPORT_IPCLK,
+	     "gout_blk_peric0_uid_usi03_usi_ipclkport_ipclk",
+	     "dout_clk_peric0_usi03_usi",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI03_USI_IPCLKPORT_IPCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI03_USI_IPCLKPORT_PCLK,
+	     "gout_blk_peric0_uid_usi03_usi_ipclkport_pclk",
+	     "mout_clkcmu_peric0_bus_user",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI03_USI_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI04_I2C_IPCLKPORT_IPCLK,
+	     "gout_blk_peric0_uid_usi04_i2c_ipclkport_ipclk",
+	     "dout_clk_peric0_usi_i2c",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI04_I2C_IPCLKPORT_IPCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI04_I2C_IPCLKPORT_PCLK,
+	     "gout_blk_peric0_uid_usi04_i2c_ipclkport_pclk",
+	     "mout_clkcmu_peric0_bus_user",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI04_I2C_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI04_USI_IPCLKPORT_IPCLK,
+	     "gout_blk_peric0_uid_usi04_usi_ipclkport_ipclk",
+	     "dout_clk_peric0_usi04_usi",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI04_USI_IPCLKPORT_IPCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI04_USI_IPCLKPORT_PCLK,
+	     "gout_blk_peric0_uid_usi04_usi_ipclkport_pclk",
+	     "mout_clkcmu_peric0_bus_user",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI04_USI_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI05_I2C_IPCLKPORT_IPCLK,
+	     "gout_blk_peric0_uid_usi05_i2c_ipclkport_ipclk",
+	     "dout_clk_peric0_usi_i2c",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI05_I2C_IPCLKPORT_IPCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI05_I2C_IPCLKPORT_PCLK,
+	     "gout_blk_peric0_uid_usi05_i2c_ipclkport_pclk",
+	     "mout_clkcmu_peric0_bus_user",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI05_I2C_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI05_USI_IPCLKPORT_IPCLK,
+	     "gout_blk_peric0_uid_usi05_usi_ipclkport_ipclk",
+	     "dout_clk_peric0_usi05_usi",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI05_USI_IPCLKPORT_IPCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI05_USI_IPCLKPORT_PCLK,
+	     "gout_blk_peric0_uid_usi05_usi_ipclkport_pclk",
+	     "mout_clkcmu_peric0_bus_user",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI05_USI_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI12_I2C_IPCLKPORT_IPCLK,
+	     "gout_blk_peric0_uid_usi12_i2c_ipclkport_ipclk",
+	     "dout_clk_peric0_usi_i2c",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI12_I2C_IPCLKPORT_IPCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI12_I2C_IPCLKPORT_PCLK,
+	     "gout_blk_peric0_uid_usi12_i2c_ipclkport_pclk",
+	     "mout_clkcmu_peric0_bus_user",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI12_I2C_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI12_USI_IPCLKPORT_IPCLK,
+	     "gout_blk_peric0_uid_usi12_usi_ipclkport_ipclk",
+	     "dout_clk_peric0_usi12_usi",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI12_USI_IPCLKPORT_IPCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI12_USI_IPCLKPORT_PCLK,
+	     "gout_blk_peric0_uid_usi12_usi_ipclkport_pclk",
+	     "mout_clkcmu_peric0_bus_user",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI12_USI_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI13_I2C_IPCLKPORT_IPCLK,
+	     "gout_blk_peric0_uid_usi13_i2c_ipclkport_ipclk",
+	     "dout_clk_peric0_usi_i2c",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI13_I2C_IPCLKPORT_IPCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI13_I2C_IPCLKPORT_PCLK,
+	     "gout_blk_peric0_uid_usi13_i2c_ipclkport_pclk",
+	     "mout_clkcmu_peric0_bus_user",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI13_I2C_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI13_USI_IPCLKPORT_IPCLK,
+	     "gout_blk_peric0_uid_usi13_usi_ipclkport_ipclk",
+	     "dout_clk_peric0_usi13_usi",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI13_USI_IPCLKPORT_IPCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI13_USI_IPCLKPORT_PCLK,
+	     "gout_blk_peric0_uid_usi13_usi_ipclkport_pclk",
+	     "mout_clkcmu_peric0_bus_user",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI13_USI_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI14_I2C_IPCLKPORT_IPCLK,
+	     "gout_blk_peric0_uid_usi14_i2c_ipclkport_ipclk",
+	     "dout_clk_peric0_usi_i2c",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI14_I2C_IPCLKPORT_IPCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI14_I2C_IPCLKPORT_PCLK,
+	     "gout_blk_peric0_uid_usi14_i2c_ipclkport_pclk",
+	     "mout_clkcmu_peric0_bus_user",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI14_I2C_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI14_USI_IPCLKPORT_IPCLK,
+	     "gout_blk_peric0_uid_usi14_usi_ipclkport_ipclk",
+	     "dout_clk_peric0_usi14_usi",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI14_USI_IPCLKPORT_IPCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_USI14_USI_IPCLKPORT_PCLK,
+	     "gout_blk_peric0_uid_usi14_usi_ipclkport_pclk",
+	     "mout_clkcmu_peric0_bus_user",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_USI14_USI_IPCLKPORT_PCLK, 21, 0, 0),
+	GATE(CLK_GOUT_BLK_PERIC0_UID_XIU_P_PERIC0_IPCLKPORT_ACLK,
+	     "gout_blk_peric0_uid_xiu_p_peric0_ipclkport_aclk",
+	     "mout_clkcmu_peric0_bus_user",
+	     CLK_CON_GAT_GOUT_BLK_PERIC0_UID_XIU_P_PERIC0_IPCLKPORT_ACLK, 21, 0, 0),
+};
+
+static const struct samsung_cmu_info peri_cmu_info __initconst = {
+	.mux_clks		= peri_mux_clks,
+	.nr_mux_clks		= ARRAY_SIZE(peri_mux_clks),
+	.div_clks		= peri_div_clks,
+	.nr_div_clks		= ARRAY_SIZE(peri_div_clks),
+	.gate_clks		= peri_gate_clks,
+	.nr_gate_clks		= ARRAY_SIZE(peri_gate_clks),
+	.nr_clk_ids		= CLKS_NR_PERIC0,
+	.clk_regs		= peri_clk_regs,
+	.nr_clk_regs		= ARRAY_SIZE(peri_clk_regs),
+	.clk_name		= "dout_clkcmu_peric0_bus",
+};
+
+static void __init exynos9810_cmu_peric0_init(struct device_node *np)
+{
+	exynos_arm64_register_cmu(NULL, np, &peri_cmu_info);
+}
+
+/* Register CMU_PERIC0 early, as it's needed for UART and other IPs */
+CLK_OF_DECLARE(exynos9810_cmu_peric0, "samsung,exynos9810-cmu-peric0",
+	       exynos9810_cmu_peric0_init);

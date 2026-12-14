@@ -13,33 +13,76 @@ maintainers:
   - Tomasz Figa <tomasz.figa@gmail.com>
 
 description: |
-  Exynos9810 clock controller generates clocks for the SoC domains. The
-  controller is modeled as a device tree node and the root clock is an
-  external clock: OSCCLK (26 MHz). This external clock must be defined as
+  Exynos9810 clock controller is comprised of several CMU units, generating
+  clocks for different domains. Those CMU units are modeled as separate device
+  tree nodes, and might depend on each other. Root clock in that clock tree is
+  an external clock:: OSCCLK (26 MHz). This external clock must be defined as
   a fixed-rate clock in dts.
 
-  Each clock is assigned an identifier and client nodes can use this
-  identifier to specify the clock which they consume. All clocks available
-  for usage in clock consumer nodes are defined as preprocessor macros in
+  CMU_TOP is a top-level CMU, where all base clocks are prepared using PLLs and
+  dividers; all other leaf clocks (other CMUs) are usually derived from CMU_TOP.
+
+  Each clock is assigned an identifier and client nodes can use this identifier
+  to specify the clock which they consume. All clocks available for usage
+  in clock consumer nodes are defined as preprocessor macros in
   'dt-bindings/clock/exynos9810.h' header.
 
 properties:
   compatible:
     enum:
-      - samsung,exynos9810-clock
+      - samsung,exynos9810-cmu-top
+      - samsung,exynos9810-cmu-peric0
 
   clocks:
-    maxItems: 1
+    minItems: 1
+    maxItems: 3
 
   clock-names:
-    items:
-      - const: oscclk
+    minItems: 1
+    maxItems: 3
 
   "#clock-cells":
     const: 1
 
   reg:
     maxItems: 1
+
+allOf:
+  - if:
+      properties:
+        compatible:
+          contains:
+            const: samsung,exynos9810-cmu-top
+
+    then:
+      properties:
+        clocks:
+          items:
+            - description: External reference clock (26 MHz)
+
+        clock-names:
+          items:
+            - const: oscclk
+
+  - if:
+      properties:
+        compatible:
+          contains:
+            const: samsung,exynos9810-cmu-peric0
+
+    then:
+      properties:
+        clocks:
+          items:
+            - description: External reference clock (26 MHz)
+            - description: CMU_PERIC0 bus clock (from CMU_TOP)
+            - description: CMU_PERIC0 IP clock (from CMU_TOP)
+
+        clock-names:
+          items:
+            - const: oscclk
+            - const: dout_clkcmu_peric0_bus
+            - const: dout_clkcmu_peric0_ip
 
 required:
   - compatible
@@ -51,13 +94,19 @@ required:
 additionalProperties: false
 
 examples:
+  # Clock controller node for CMU_PERIC0
   - |
-    clock-controller@15a80000 {
-        compatible = "samsung,exynos9810-clock";
-        reg = <0x15a80000 0x8000>;
+    #include <dt-bindings/clock/exynos9810.h>
+
+    cmu_peric0: clock-controller@10400000 {
+        compatible = "samsung,exynos9810-cmu-peric0";
+        reg = <0x10400000 0x8000>;
         #clock-cells = <1>;
-        clocks = <&oscclk>;
-        clock-names = "oscclk";
+
+        clocks = <&oscclk>, <&cmu_top CLK_DOUT_CLKCMU_PERIC0_BUS>,
+                 <&cmu_top CLK_DOUT_CLKCMU_PERIC0_IP>;
+        clock-names = "oscclk", "dout_clkcmu_peric0_bus",
+                      "dout_clkcmu_peric0_ip";
     };
 
 ...

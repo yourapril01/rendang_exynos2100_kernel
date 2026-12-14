@@ -27,6 +27,7 @@ properties:
           - samsung,exynos4210-uart
           - samsung,exynos5433-uart
           - samsung,exynos850-uart
+          - samsung,exynos9810-uart
       - items:
           - enum:
               - samsung,exynos7-uart

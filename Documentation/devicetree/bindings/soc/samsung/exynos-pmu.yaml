@@ -27,6 +27,7 @@ select:
           - samsung,exynos5433-pmu
           - samsung,exynos7-pmu
           - samsung,exynos850-pmu
+          - samsung,exynos9810-pmu
           - samsung-s5pv210-pmu
   required:
     - compatible
@@ -48,6 +49,7 @@ properties:
               - samsung,exynos5433-pmu
               - samsung,exynos7-pmu
               - samsung,exynos850-pmu
+              - samsung,exynos9810-pmu
               - samsung-s5pv210-pmu
           - const: syscon
       - items:
