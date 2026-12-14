@@ -33,6 +33,7 @@ properties:
       - samsung,exynos9810-cmu-top
       - samsung,exynos9810-cmu-peric0
       - samsung,exynos9810-cmu-peric1
+      - samsung,exynos9810-cmu-peris
 
   clocks:
     minItems: 1
@@ -105,6 +106,26 @@ allOf:
             - const: dout_clkcmu_peric1_bus
             - const: dout_clkcmu_peric1_ip
 
+  - if:
+      properties:
+        compatible:
+          contains:
+            const: samsung,exynos9810-cmu-peris
+
+    then:
+      properties:
+        clocks:
+          items:
+            - description: External reference clock (26 MHz)
+            - description: PLL_SHARED0 divided-by-4 clock (from CMU_TOP)
+            - description: PLL_SHARED2 divided-by-2 clock (from CMU_TOP)
+
+        clock-names:
+          items:
+            - const: oscclk
+            - const: dout_pll_shared0_div4
+            - const: dout_pll_shared2_div2
+
 required:
   - compatible
   - "#clock-cells"
@@ -143,6 +164,21 @@ examples:
                  <&cmu_top CLK_DOUT_CLKCMU_PERIC1_IP>;
         clock-names = "oscclk", "dout_clkcmu_peric1_bus",
                       "dout_clkcmu_peric1_ip";
+    };
+
+  # Clock controller node for CMU_PERIS
+  - |
+    #include <dt-bindings/clock/exynos9810.h>
+
+    cmu_peris: clock-controller@10020000 {
+        compatible = "samsung,exynos9810-cmu-peris";
+        reg = <0x10020000 0x8000>;
+        #clock-cells = <1>;
+
+        clocks = <&oscclk>, <&cmu_top CLK_DOUT_PLL_SHARED0_DIV4>,
+                 <&cmu_top CLK_DOUT_PLL_SHARED2_DIV2>;
+        clock-names = "oscclk", "dout_pll_shared0_div4",
+                      "dout_pll_shared2_div2";
     };
 
 ...

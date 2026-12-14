@@ -230,6 +230,38 @@
 				      "dout_clkcmu_peric1_ip";
 		};
 
+		cmu_peris: clock-controller@10020000 {
+			compatible = "samsung,exynos9810-cmu-peris";
+			reg = <0x10020000 0x8000>;
+			#clock-cells = <1>;
+
+			clocks = <&oscclk>,
+				 <&cmu_top CLK_DOUT_PLL_SHARED0_DIV4>,
+				 <&cmu_top CLK_DOUT_PLL_SHARED2_DIV2>;
+			clock-names = "oscclk", "dout_pll_shared0_div4",
+				      "dout_pll_shared2_div2";
+		};
+
+		timer@10040000 {
+			compatible = "samsung,exynos9810-mct",
+				     "samsung,exynos4210-mct";
+			reg = <0x10040000 0x800>;
+			interrupts = <GIC_SPI 466 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 467 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 468 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 469 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 470 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 471 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 472 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 473 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 474 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 475 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 476 IRQ_TYPE_LEVEL_HIGH>,
+				     <GIC_SPI 477 IRQ_TYPE_LEVEL_HIGH>;
+			clocks = <&oscclk>, <&cmu_peris CLK_GOUT_MCT_PCLK>;
+			clock-names = "fin_pll", "mct";
+		};
+
 		pinctrl_alive: pinctrl@14050000 {
 			compatible = "samsung,exynos9810-pinctrl";
 			reg = <0x14050000 0x1000>;

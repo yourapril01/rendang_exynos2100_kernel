@@ -18,6 +18,7 @@
 	(CLK_GOUT_BLK_PERIC0_UID_XIU_P_PERIC0_IPCLKPORT_ACLK + 1)
 #define CLKS_NR_PERIC1			\
 	(CLK_GOUT_BLK_PERIC1_UID_XIU_P_PERIC1_IPCLKPORT_ACLK + 1)
+#define CLKS_NR_PERIS			(CLK_GOUT_MCT_PCLK + 1)
 
 /* ---- CMU_TOP ------------------------------------------------------------- */
 
@@ -1253,3 +1254,68 @@ static void __init exynos9810_cmu_peric1_init(struct device_node *np)
 /* Register CMU_PERIC1 early, as it is needed by I2C, SPI and UART_BT */
 CLK_OF_DECLARE(exynos9810_cmu_peric1, "samsung,exynos9810-cmu-peric1",
 	       exynos9810_cmu_peric1_init);
+
+/* ---- CMU_PERIS ----------------------------------------------------------- */
+
+/* Register Offset definitions for CMU_PERIS (0x10020000) */
+#define PLL_CON0_MUX_CLKCMU_PERIS_BUS_USER		0x0100
+#define CLK_CON_MUX_MUX_CLKCMU_PERIS_BUS		0x10bc
+#define CLK_CON_DIV_CLKCMU_PERIS_BUS			0x18c0
+#define CLK_CON_GAT_GATE_CLKCMU_PERIS_BUS		0x20c8
+#define CLK_CON_GAT_GOUT_BLK_PERIS_UID_MCT_IPCLKPORT_PCLK	0x2020
+
+static const unsigned long peris_clk_regs[] __initconst = {
+	CLK_CON_GAT_GATE_CLKCMU_PERIS_BUS,
+	CLK_CON_GAT_GOUT_BLK_PERIS_UID_MCT_IPCLKPORT_PCLK,
+};
+
+/* List of parent clocks for Muxes in CMU_PERIS */
+PNAME(mout_clkcmu_peris_bus_p)		= { "dout_pll_shared0_div4",
+					    "dout_pll_shared2_div2" };
+PNAME(mout_clkcmu_peris_bus_user_p)	= { "oscclk",
+					    "dout_clkcmu_peris_bus" };
+
+static const struct samsung_mux_clock peris_mux_clks[] __initconst = {
+	MUX(CLK_MOUT_CLKCMU_PERIS_BUS, "mout_clkcmu_peris_bus",
+	    mout_clkcmu_peris_bus_p,
+	    CLK_CON_MUX_MUX_CLKCMU_PERIS_BUS, 0, 1),
+	MUX(CLK_MOUT_CLKCMU_PERIS_BUS_USER, "mout_clkcmu_peris_bus_user",
+	    mout_clkcmu_peris_bus_user_p,
+	    PLL_CON0_MUX_CLKCMU_PERIS_BUS_USER, 4, 1),
+};
+
+static const struct samsung_div_clock peris_div_clks[] __initconst = {
+	DIV(CLK_DOUT_CLKCMU_PERIS_BUS, "dout_clkcmu_peris_bus",
+	    "gout_clkcmu_peris_bus",
+	    CLK_CON_DIV_CLKCMU_PERIS_BUS, 0, 4),
+};
+
+static const struct samsung_gate_clock peris_gate_clks[] __initconst = {
+	GATE(CLK_GOUT_CLKCMU_PERIS_BUS, "gout_clkcmu_peris_bus",
+	     "mout_clkcmu_peris_bus",
+	     CLK_CON_GAT_GATE_CLKCMU_PERIS_BUS, 21, 0, 0),
+	GATE(CLK_GOUT_MCT_PCLK, "gout_mct_pclk",
+	     "mout_clkcmu_peris_bus_user",
+	     CLK_CON_GAT_GOUT_BLK_PERIS_UID_MCT_IPCLKPORT_PCLK, 21, 0, 0),
+};
+
+static const struct samsung_cmu_info peris_cmu_info __initconst = {
+	.mux_clks		= peris_mux_clks,
+	.nr_mux_clks		= ARRAY_SIZE(peris_mux_clks),
+	.div_clks		= peris_div_clks,
+	.nr_div_clks		= ARRAY_SIZE(peris_div_clks),
+	.gate_clks		= peris_gate_clks,
+	.nr_gate_clks		= ARRAY_SIZE(peris_gate_clks),
+	.nr_clk_ids		= CLKS_NR_PERIS,
+	.clk_regs		= peris_clk_regs,
+	.nr_clk_regs		= ARRAY_SIZE(peris_clk_regs),
+};
+
+static void __init exynos9810_cmu_peris_init(struct device_node *np)
+{
+	exynos_arm64_register_cmu(NULL, np, &peris_cmu_info);
+}
+
+/* Register CMU_PERIS early, as it provides the MCT PCLK */
+CLK_OF_DECLARE(exynos9810_cmu_peris, "samsung,exynos9810-cmu-peris",
+	       exynos9810_cmu_peris_init);
