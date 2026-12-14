@@ -218,6 +218,7 @@ struct exynos5_i2c {
 struct exynos_hsi2c_variant {
 	unsigned int		fifo_depth;
 	enum i2c_type_exynos	hw;
+	bool			exynos9810_timings;
 };
 
 static const struct exynos_hsi2c_variant exynos5250_hsi2c_data = {
@@ -240,8 +241,22 @@ static const struct exynos_hsi2c_variant exynosautov9_hsi2c_data = {
 	.hw		= I2C_TYPE_EXYNOSAUTOV9,
 };
 
+/*
+ * Exynos9810: same 64-entry FIFO and AutoV9-style timing register layout, but
+ * the vendor kernel programs the SCL low/high bit patterns explicitly instead
+ * of relying on the (N + M) = 8 scheme, which matters at fast-mode rates.
+ */
+static const struct exynos_hsi2c_variant exynos9810_hsi2c_data = {
+	.fifo_depth		= 64,
+	.hw			= I2C_TYPE_EXYNOSAUTOV9,
+	.exynos9810_timings	= true,
+};
+
 static const struct of_device_id exynos5_i2c_match[] = {
 	{
+		.compatible = "samsung,exynos9810-hsi2c",
+		.data = &exynos9810_hsi2c_data
+	}, {
 		.compatible = "samsung,exynos5-hsi2c",
 		.data = &exynos5250_hsi2c_data
 	}, {
@@ -293,6 +308,43 @@ static int exynos5_i2c_set_timing(struct exynos5_i2c *i2c, bool hs_timings)
 		(i2c->op_clock >= I2C_MAX_FAST_MODE_PLUS_FREQ) ? I2C_MAX_STANDARD_MODE_FREQ :
 		i2c->op_clock;
 	int div, clk_cycle, temp;
+
+	/*
+	 * Exynos9810: the vendor kernel does not use the (N + M) = 8 scheme.
+	 * It programs the SCL high/low bit patterns (TSCL_H, TSTART_HD) and
+	 * the divider that the SoC manual asks for, and those are the values
+	 * the 4.9 kernel ran every HSI2C bus with. Keep that for this variant
+	 * only; the AutoV9 path below is unchanged.
+	 */
+	if (i2c->variant->exynos9810_timings) {
+		unsigned int mhz = clkin / 1000000;
+		unsigned int n, s1, s2, s3;
+		void __iomem *r1 = i2c->regs + (hs_timings ? HSI2C_TIMING_HS1 : HSI2C_TIMING_FS1);
+		void __iomem *r2 = i2c->regs + (hs_timings ? HSI2C_TIMING_HS2 : HSI2C_TIMING_FS2);
+		void __iomem *r3 = i2c->regs + (hs_timings ? HSI2C_TIMING_HS3 : HSI2C_TIMING_FS3);
+
+		if (!op_clk || !clkin)
+			return -EINVAL;
+
+		div = clkin / (op_clk * 15);
+		if (div > 255)
+			return -EINVAL;
+
+		n = hs_timings ? (7 * mhz) / ((div + 1) * 100) :
+			(9 * mhz) / ((div + 1) * 10);
+		s2 = ((0xffffffffU >> min(n, 7U)) << min(n, 7U)) & 0xff;
+		n = min(n - 1, 7U);
+		s1 = ((0xffffffffU >> n) << n) & 0xff;
+
+		s3 = (readl(r3) & ~0x00ff0000) | (div << 16);
+		writel(s3, r3);
+		writel((readl(r2) & ~0xff) | s2, r2);
+		writel((readl(r1) & ~0x00ff0000) | (s1 << 16), r1);
+
+		dev_info(i2c->dev, "9810 timing: clock=%u bus=%u div=%d SCL=%u\n",
+			 clkin, op_clk, div, clkin / ((div + 1) * 16));
+		return 0;
+	}
 
 	/*
 	 * In case of HSI2C controllers in ExynosAutoV9:
