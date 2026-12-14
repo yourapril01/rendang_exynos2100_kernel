@@ -32,6 +32,7 @@ properties:
     enum:
       - samsung,exynos9810-cmu-top
       - samsung,exynos9810-cmu-peric0
+      - samsung,exynos9810-cmu-peric1
 
   clocks:
     minItems: 1
@@ -84,6 +85,26 @@ allOf:
             - const: dout_clkcmu_peric0_bus
             - const: dout_clkcmu_peric0_ip
 
+  - if:
+      properties:
+        compatible:
+          contains:
+            const: samsung,exynos9810-cmu-peric1
+
+    then:
+      properties:
+        clocks:
+          items:
+            - description: External reference clock (26 MHz)
+            - description: CMU_PERIC1 bus clock (from CMU_TOP)
+            - description: CMU_PERIC1 IP clock (from CMU_TOP)
+
+        clock-names:
+          items:
+            - const: oscclk
+            - const: dout_clkcmu_peric1_bus
+            - const: dout_clkcmu_peric1_ip
+
 required:
   - compatible
   - "#clock-cells"
@@ -107,6 +128,21 @@ examples:
                  <&cmu_top CLK_DOUT_CLKCMU_PERIC0_IP>;
         clock-names = "oscclk", "dout_clkcmu_peric0_bus",
                       "dout_clkcmu_peric0_ip";
+    };
+
+  # Clock controller node for CMU_PERIC1
+  - |
+    #include <dt-bindings/clock/exynos9810.h>
+
+    cmu_peric1: clock-controller@10800000 {
+        compatible = "samsung,exynos9810-cmu-peric1";
+        reg = <0x10800000 0x8000>;
+        #clock-cells = <1>;
+
+        clocks = <&oscclk>, <&cmu_top CLK_DOUT_CLKCMU_PERIC1_BUS>,
+                 <&cmu_top CLK_DOUT_CLKCMU_PERIC1_IP>;
+        clock-names = "oscclk", "dout_clkcmu_peric1_bus",
+                      "dout_clkcmu_peric1_ip";
     };
 
 ...

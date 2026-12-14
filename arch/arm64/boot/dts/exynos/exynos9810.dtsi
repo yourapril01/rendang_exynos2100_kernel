@@ -218,6 +218,18 @@
 				      "dout_clkcmu_peric0_ip";
 		};
 
+		cmu_peric1: clock-controller@10800000 {
+			compatible = "samsung,exynos9810-cmu-peric1";
+			reg = <0x10800000 0x8000>;
+			#clock-cells = <1>;
+
+			clocks = <&oscclk>,
+				 <&cmu_top CLK_DOUT_CLKCMU_PERIC1_BUS>,
+				 <&cmu_top CLK_DOUT_CLKCMU_PERIC1_IP>;
+			clock-names = "oscclk", "dout_clkcmu_peric1_bus",
+				      "dout_clkcmu_peric1_ip";
+		};
+
 		pinctrl_alive: pinctrl@14050000 {
 			compatible = "samsung,exynos9810-pinctrl";
 			reg = <0x14050000 0x1000>;
