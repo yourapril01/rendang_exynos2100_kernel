@@ -45,6 +45,7 @@ struct exynos_usi_variant {
 	size_t max_mode;		/* last index in exynos_usi_modes[] */
 	size_t num_clks;		/* number of clocks to assert */
 	const char * const *clk_names;	/* clock names to assert */
+	bool allow_no_sw_conf;		/* fixed-function channels may omit SW_CONF */
 };
 
 struct exynos_usi {
@@ -54,6 +55,7 @@ struct exynos_usi {
 
 	size_t mode;			/* current USI SW_CONF mode index */
 	bool clkreq_on;			/* always provide clock to IP */
+	bool no_sw_conf;		/* fixed-function block: no SW_CONF */
 
 	/* System Register */
 	struct regmap *sysreg;		/* System Register map */
@@ -84,7 +86,33 @@ static const struct exynos_usi_variant exynos850_usi_data = {
 	.clk_names	= exynos850_usi_clk_names,
 };
 
+/*
+ * Exynos9810 uses the same USIv2 wrapper (USI_CON at +0x04, USI_OPTION at
+ * +0x08, reset bit 0) and the same three SW_CONF bits. The protocol selector
+ * is not part of the wrapper register window though: it is a separate 32-bit
+ * register per USI instance in the PERIC system register block (e.g. USI03
+ * at 0x1041101c), so it is described as a syscon in DT.
+ *
+ * Some 9810 channels are fixed-function I2C blocks: the wrapper is present
+ * but no SW_CONF register is ever programmed by the vendor kernel, so those
+ * nodes carry "samsung,no-sw-conf" and only need the wrapper reset clear.
+ * That mode is 9810-specific, hence the separate compatible/variant.
+ */
+static const struct exynos_usi_variant exynos9810_usi_data = {
+	.ver		= USI_VER2,
+	.sw_conf_mask	= USI_V2_SW_CONF_MASK,
+	.min_mode	= USI_V2_NONE,
+	.max_mode	= USI_V2_I2C,
+	.num_clks	= ARRAY_SIZE(exynos850_usi_clk_names),
+	.clk_names	= exynos850_usi_clk_names,
+	.allow_no_sw_conf = true,
+};
+
 static const struct of_device_id exynos_usi_dt_match[] = {
+	{
+		.compatible = "samsung,exynos9810-usi",
+		.data = &exynos9810_usi_data,
+	},
 	{
 		.compatible = "samsung,exynos850-usi",
 		.data = &exynos850_usi_data,
@@ -165,9 +193,11 @@ static int exynos_usi_configure(struct exynos_usi *usi)
 {
 	int ret;
 
-	ret = exynos_usi_set_sw_conf(usi, usi->mode);
-	if (ret)
-		return ret;
+	if (!usi->no_sw_conf) {
+		ret = exynos_usi_set_sw_conf(usi, usi->mode);
+		if (ret)
+			return ret;
+	}
 
 	if (usi->data->ver == USI_VER2)
 		return exynos_usi_enable(usi);
@@ -187,6 +217,20 @@ static int exynos_usi_parse_dt(struct device_node *np, struct exynos_usi *usi)
 		return -EINVAL;
 	usi->mode = mode;
 
+	usi->clkreq_on = of_property_read_bool(np, "samsung,clkreq-on");
+
+	/*
+	 * Fixed-function channels sit behind a USIv2 wrapper but have no
+	 * SYSREG protocol selector. Only the wrapper reset clear applies; the
+	 * HWACG setting is still honoured if the board asks for it.
+	 */
+	usi->no_sw_conf = of_property_read_bool(np, "samsung,no-sw-conf");
+	if (usi->no_sw_conf) {
+		if (!usi->data->allow_no_sw_conf)
+			return -EINVAL;
+		return 0;
+	}
+
 	usi->sysreg = syscon_regmap_lookup_by_phandle(np, "samsung,sysreg");
 	if (IS_ERR(usi->sysreg))
 		return PTR_ERR(usi->sysreg);
@@ -195,8 +239,6 @@ static int exynos_usi_parse_dt(struct device_node *np, struct exynos_usi *usi)
 					 &usi->sw_conf);
 	if (ret)
 		return ret;
-
-	usi->clkreq_on = of_property_read_bool(np, "samsung,clkreq-on");
 
 	return 0;
 }

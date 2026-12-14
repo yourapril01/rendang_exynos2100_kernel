@@ -31,6 +31,7 @@ properties:
           - const: samsung,exynos850-usi
       - enum:
           - samsung,exynos850-usi
+          - samsung,exynos9810-usi
 
   reg:
     maxItems: 1
@@ -79,6 +80,14 @@ properties:
 
       This property is optional.
 
+  samsung,no-sw-conf:
+    type: boolean
+    description:
+      The channel is a fixed-function block without a SW_CONF protocol
+      selector register (for example a dedicated I2C channel of Exynos9810).
+      Only the USI wrapper reset is cleared; no protocol selection is
+      performed. Exynos9810 only.
+
 patternProperties:
   "^i2c@[0-9a-f]+$":
     $ref: /schemas/i2c/i2c-exynos5.yaml
@@ -97,7 +106,6 @@ required:
   - ranges
   - "#address-cells"
   - "#size-cells"
-  - samsung,sysreg
   - samsung,mode
 
 if:
@@ -106,6 +114,7 @@ if:
       contains:
         enum:
           - samsung,exynos850-usi
+          - samsung,exynos9810-usi
 
 then:
   properties:
@@ -131,6 +140,25 @@ else:
     clocks: false
     clock-names: false
     samsung,clkreq-on: false
+
+allOf:
+  - if:
+      not:
+        required:
+          - samsung,no-sw-conf
+    then:
+      required:
+        - samsung,sysreg
+
+  - if:
+      required:
+        - samsung,no-sw-conf
+    then:
+      properties:
+        compatible:
+          contains:
+            enum:
+              - samsung,exynos9810-usi
 
 additionalProperties: false
 
