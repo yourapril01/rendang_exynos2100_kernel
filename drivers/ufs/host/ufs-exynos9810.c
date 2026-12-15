@@ -501,12 +501,6 @@ static int exynos_ufs_parse_dt(struct exynos9810_ufs *ufs)
 }
 
 /*
- * The Flash Memory Protector sits in the data path and fixes the PRDT entry
- * width. Its registers are secure-world only, so the adapter in
- * ufs-exynos9810-fmp.h drives it through SMC.
- */
-
-/*
  * The controller stalls on scatter segments larger than the 4 KiB FMP data
  * unit, so cap every segment at one unit. 0 leaves the core default.
  */
@@ -961,11 +955,9 @@ static void exynos_ufs_dump_state(struct exynos9810_ufs *ufs, const char *why)
 		 hci_readl(ufs, HCI_UFS_ACG_DISABLE),
 		 hci_readl(ufs, HCI_REQ_HOLD_EN));
 	/*
-	 * Only from .link_startup_notify, which is process context. The
-	 * event callbacks run from the interrupt handler with host_lock
-	 * held, and a DME_GET there waits half a second with interrupts
-	 * off -- long enough to stall RCU and wedge the CPU, which is
-	 * exactly what it did.
+	 * Only from .link_startup_notify, which runs in process context.
+	 * The event callbacks run in hard IRQ context with host_lock held,
+	 * where a DME_GET would stall interrupts for half a second.
 	 */
 	if (sleepable) {
 		u32 lanes = 0;
@@ -978,10 +970,8 @@ static void exynos_ufs_dump_state(struct exynos9810_ufs *ufs, const char *why)
 }
 
 /*
- * The first fatal error is the only interesting moment, and the recovery
- * that follows floods the 4K pstore record until nothing of it is left.
- * Stopping right here keeps that record pointed at the cause, and lets
- * panic= bring the board back to recovery on its own.
+ * panic_on_fatal stops the kernel at the first fatal error instead of
+ * letting the recovery path overwrite the pstore record.
  */
 static bool ufs_panic_on_fatal;
 module_param_named(panic_on_fatal, ufs_panic_on_fatal, bool, 0644);
