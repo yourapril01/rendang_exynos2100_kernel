@@ -1,13 +1,17 @@
-#if defined(__UFS_CAL_U_BOOT__)
-#include <linux/types.h>
-#include <ufs-cal-9810.h>
-#elif defined(__UFS_CAL_FW__)
-#include <types.h>
-#include <include/ufs-cal-9810.h>
-#else
+// SPDX-License-Identifier: GPL-2.0-or-later
+/*
+ * Exynos 9810 UFS UNIPRO/M-PHY calibration sequences.
+ *
+ * The register addresses and values below are Exynos 9810 hardware
+ * calibration data and must match the silicon; they originate from
+ * Samsung's vendor UFS calibration code. The control flow is adapted to
+ * build as a standalone in-kernel object against the 6.12 kernel APIs.
+ *
+ * Copyright (C) 2013-2018 Samsung Electronics Co., Ltd.
+ */
+
 #include <linux/types.h>
 #include "ufs-cal-9810.h"
-#endif
 
 #ifndef _UFS_CAL_
 #define _UFS_CAL_

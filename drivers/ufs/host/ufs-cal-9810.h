@@ -1,3 +1,12 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+/*
+ * Exynos 9810 UFS calibration interface.
+ *
+ * Copyright (C) 2013-2018 Samsung Electronics Co., Ltd.
+ */
+#ifndef _UFS_CAL_9810_H
+#define _UFS_CAL_9810_H
+
 struct uic_pwr_mode {
 	u8 lane;
 	u8 gear;
@@ -50,3 +59,5 @@ void ufs_lld_udelay(u32 val);
 void ufs_lld_usleep_delay(u32 min, u32 max);
 unsigned long ufs_lld_get_time_count(unsigned long offset);
 unsigned long ufs_lld_calc_timeout(const unsigned int ms);
+
+#endif /* _UFS_CAL_9810_H */

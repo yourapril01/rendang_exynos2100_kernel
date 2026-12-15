@@ -32,6 +32,7 @@
 #include <ufs/unipro.h>
 #include "ufshcd-pltfrm.h"
 #include "ufs-cal-9810.h"
+#include "ufs-exynos9810-fmp.h"
 
 /* Vendor-specific HCI registers (second reg window) */
 #define HCI_TXPRDT_ENTRY_SIZE		0x00
@@ -452,7 +453,7 @@ static int exynos_ufs_get_clks(struct exynos9810_ufs *ufs)
 		return -EINVAL;
 	}
 
-	dev_info(ufs->dev, "unipro mclk %u Hz\n", ufs->mclk_rate);
+	dev_dbg(ufs->dev, "unipro mclk %u Hz\n", ufs->mclk_rate);
 	return 0;
 }
 
@@ -500,109 +501,41 @@ static int exynos_ufs_parse_dt(struct exynos9810_ufs *ufs)
 }
 
 /*
- * The protector comes out of sboot expecting Samsung's SMU/FMP driver to
- * hand it key descriptors. We have no such driver, so every transfer is
- * held back and times out even though the link is up. Declare the whole
- * LUN range non-secure instead, which is what mainline does for the
- * Exynos parts whose protector registers Linux can reach directly.
+ * The Flash Memory Protector sits in the data path and fixes the PRDT entry
+ * width. Its registers are secure-world only, so the adapter in
+ * ufs-exynos9810-fmp.h drives it through SMC.
  */
-/*
- * Samsung's Flash Memory Protector sits in the data path and decides how
- * wide a PRDT entry is. sboot leaves it on descriptor type 3, which means
- * 128-byte entries, while the core writes the standard 16-byte ones: the
- * controller then strides wrong from the second entry on. A single-segment
- * transfer still works, which is why enumeration succeeds and the first
- * scattered read wedges the doorbell instead.
- *
- * Its registers belong to the secure world -- writing them directly raises
- * an SError -- so this goes through the same SMC calls mainline uses.
- */
-#define SMC_CMD_FMP_SECURITY	ARM_SMCCC_CALL_VAL(ARM_SMCCC_FAST_CALL,\
-					   ARM_SMCCC_SMC_64,\
-					   ARM_SMCCC_OWNER_SIP, 0x1810)
-#define SMC_CMD_SMU		ARM_SMCCC_CALL_VAL(ARM_SMCCC_FAST_CALL,\
-					   ARM_SMCCC_SMC_64,\
-					   ARM_SMCCC_OWNER_SIP, 0x1850)
-#define SMU_EMBEDDED			0
-#define SMU_INIT			0
-#define FMP_SG_ENTRY_SIZE		128
-
-#include "ufs-exynos9810-fmp.h"
 
 /*
- * Reads of 4K, 8K and 12K succeed; 16K wedges the doorbell without any
- * error bit. Capping the scatter list here says which of the two the
- * controller actually minds: the number of segments, or the total size.
- * 0 leaves the core default alone.
- */
-/*
- * Transfers stop after a handful of commands, not at a particular size:
- * with the queue serialised and 32K requests, 64K (two commands) is fine
- * and 128K (four) wedges. That points at the idle path rather than at the
- * descriptors, so make clock gating switchable.
- */
-/*
- * The failing size moves with every limit we set, so stop inferring the
- * segment count from the buffer size and read it off the descriptor the
- * core just filled in. With PRDT_BYTE_GRAN the length field counts bytes,
- * so divide by the entry size.
- */
-/*
- * Measured, not guessed: 4K/8K/12K reads pass with 1, 2 and 3 segments,
- * while a 16K read fails with only 2. Fewer segments, larger ones -- so
- * what the controller minds is the size of a single segment, not how many
- * there are. Every passing case had 4K segments. That is the FMP data
- * unit, which stays in the data path even with the protector on
- * descriptor type 0, so keep every segment to one unit.
+ * The controller stalls on scatter segments larger than the 4 KiB FMP data
+ * unit, so cap every segment at one unit. 0 leaves the core default.
  */
 static uint ufs_max_seg_size = 4096;
 module_param_named(max_seg_size, ufs_max_seg_size, uint, 0444);
 
-static int ufs_seg_last;
-module_param_named(seg_last, ufs_seg_last, int, 0444);
-static int ufs_seg_max;
-module_param_named(seg_max, ufs_seg_max, int, 0444);
-static int ufs_bytes_last;
-module_param_named(bytes_last, ufs_bytes_last, int, 0444);
-
 /*
- * Clock gating with hibern8 (4.9 ufs-exynos.c set_features():
- * CLK_GATING | HIBERN8_WITH_CLK_GATING, gate delay LINK_H8_DELAY 20 ms).
- * Off unless clkgate=1 or the host node has samsung,clk-gating.
+ * Hibern8 clock gating, off unless enabled by module parameter or DT.
  */
 static bool ufs_clk_gating;
 module_param_named(clkgate, ufs_clk_gating, bool, 0444);
 
-/* hibern8 transitions with the CAL hooks, read-only counters */
-static unsigned int ufs_h8_enter, ufs_h8_exit, ufs_h8_cal_err;
-module_param_named(h8_enter, ufs_h8_enter, uint, 0444);
-module_param_named(h8_exit, ufs_h8_exit, uint, 0444);
-module_param_named(h8_cal_err, ufs_h8_cal_err, uint, 0444);
-
-static uint ufs_max_segments;
-module_param_named(max_segments, ufs_max_segments, uint, 0444);
-static uint ufs_max_sectors;
-module_param_named(max_sectors, ufs_max_sectors, uint, 0444);
-
-static uint ufs_dma_bits = 64;	/* 32 was a ruled-out experiment; swiotlb would only cost */
+static uint ufs_dma_bits = 64;
 module_param_named(dma_bits, ufs_dma_bits, uint, 0444);
 MODULE_PARM_DESC(dma_bits,
 	"DMA address width to request, 32 or 64 (ufs_exynos9810.dma_bits=)");
 
 /*
- * The board has DRAM in two banks, one below 4G and one at 0x880000000.
- * CAP advertises 64-bit addressing and descriptor fetches from the upper
- * bank do work, but a READ(10) whose PRDT points there never completes:
- * the doorbell stays set (UTRLDBR=0x6) while the link itself stays
- * healthy (HCS=0x10f, DP=1). Asking for 32 bits keeps every UFS buffer
- * in the low bank and lets swiotlb bounce the rest.
+ * DRAM is split into a bank below 4 GiB and one at 0x880000000. If transfers
+ * whose PRDT lands in the upper bank stall with the doorbell still set, set
+ * dma_bits=32 so every UFS buffer stays in the low bank and the DMA layer
+ * bounces the rest. The default stays at 64 until that is confirmed.
  */
 static int exynos_ufs_set_dma_mask(struct ufs_hba *hba)
 {
 	int err = dma_set_mask_and_coherent(hba->dev,
 					    DMA_BIT_MASK(ufs_dma_bits));
 
-	dev_info(hba->dev, "dma mask %u bit err=%d\n", ufs_dma_bits, err);
+	dev_dbg(hba->dev, "dma mask %u bit err=%d\n", ufs_dma_bits, err);
 	return err;
 }
 
@@ -624,7 +557,7 @@ static void exynos_ufs_config_smu(struct exynos9810_ufs *ufs)
 		return;
 
 	reg = ufsp_readl(ufs, UFSPRSECURITY);
-	dev_info(ufs->dev, "protector: security reads %08x\n", reg);
+	dev_dbg(ufs->dev, "protector: security reads %08x\n", reg);
 
 	exynos_ufs_ctrl_auto_hci_clk(ufs, false);
 
@@ -634,7 +567,7 @@ static void exynos_ufs_config_smu(struct exynos9810_ufs *ufs)
 	ufsp_writel(ufs, 0xff, UFSPSLUN0);
 	ufsp_writel(ufs, 0xf1, UFSPSCTRL0);
 
-	dev_info(ufs->dev, "protector: security %08x -> %08x ctrl=%08x\n",
+	dev_dbg(ufs->dev, "protector: security %08x -> %08x ctrl=%08x\n",
 		 reg, ufsp_readl(ufs, UFSPRSECURITY),
 		 ufsp_readl(ufs, UFSPSCTRL0));
 }
@@ -682,9 +615,9 @@ static int exynos_ufs_init(struct ufs_hba *hba)
 	if (ret)
 		return ret;
 
-	dev_info(ufs->dev, "hw_rev=%u refclk_sel=%08x\n", ufs->hw_rev,
+	dev_dbg(ufs->dev, "hw_rev=%u refclk_sel=%08x\n", ufs->hw_rev,
 		 hci_readl(ufs, HCI_MPHY_REFCLK_SEL));
-	dev_info(ufs->dev, "inherited 1us=%u clkstop=%08x force_hcs=%08x\n",
+	dev_dbg(ufs->dev, "inherited 1us=%u clkstop=%08x force_hcs=%08x\n",
 		 hci_readl(ufs, HCI_1US_TO_CNT_VAL) & CNT_VAL_1US_MASK,
 		 hci_readl(ufs, HCI_CLKSTOP_CTRL),
 		 hci_readl(ufs, HCI_FORCE_HCS));
@@ -699,7 +632,7 @@ static int exynos_ufs_init(struct ufs_hba *hba)
 	if (ufs_clk_gating)
 		hba->caps |= UFSHCD_CAP_CLK_GATING |
 			     UFSHCD_CAP_HIBERN8_WITH_CLK_GATING;
-	dev_info(ufs->dev, "clock gating %s (hibern8 with gating), delay %u ms (0 = core default)\n",
+	dev_dbg(ufs->dev, "clock gating %s (hibern8 with gating), delay %u ms (0 = core default)\n",
 		 ufs_clk_gating ? "on" : "off", ufs->clkgate_delay_ms);
 	hba->quirks |= UFSHCD_QUIRK_PRDT_BYTE_GRAN |
 		       UFSHCI_QUIRK_BROKEN_REQ_LIST_CLR |
@@ -712,21 +645,20 @@ static int exynos_ufs_init(struct ufs_hba *hba)
 	exynos_ufs_config_sysreg(ufs);
 	exynos_ufs_config_smu(ufs);
 	ret = exynos9810_fmp_init(hba);
-	if (ret)
+	if (ret) {
+		exynos_ufs_ctrl_phy_pwr(ufs, false);
 		return ret;
+	}
 
 	/* Both still take effect here: scsi_add_host runs later. */
 	if (ufs_max_seg_size && !(hba->caps & UFSHCD_CAP_CRYPTO)) {
 		hba->host->max_segment_size = ufs_max_seg_size;
 		dma_set_max_seg_size(hba->dev, ufs_max_seg_size);
 	}
-	if (ufs_max_segments)
-		hba->host->sg_tablesize = ufs_max_segments;
-	if (ufs_max_sectors)
-		hba->host->max_sectors = ufs_max_sectors;
-	dev_info(ufs->dev, "limits: sg=%hu sectors=%u seg_size=%u\n",
-		 hba->host->sg_tablesize, hba->host->max_sectors,
-		 hba->host->max_segment_size);
+
+	dev_dbg(ufs->dev, "limits: sg=%hu sectors=%u seg_size=%u\n",
+		hba->host->sg_tablesize, hba->host->max_sectors,
+		hba->host->max_segment_size);
 
 	return 0;
 }
@@ -737,9 +669,10 @@ static void exynos_ufs_exit(struct ufs_hba *hba)
 {
 	struct exynos9810_ufs *ufs = to_exynos_ufs(hba);
 
-	/* also the failed-probe path: the one hook that always runs */
-	if (ufs)
-		exynos_ufs_dump_state(ufs, "exit");
+	if (!ufs)
+		return;
+
+	exynos_ufs_dump_state(ufs, "exit");
 	exynos_ufs_ctrl_phy_pwr(ufs, false);
 }
 
@@ -775,13 +708,12 @@ static int exynos_ufs_link_startup_notify(struct ufs_hba *hba,
 				       &ufs->num_rx_lanes);
 			ufshcd_dme_get(hba, UIC_ARG_MIB(PA_AVAILTXDATALANES),
 				       &ufs->num_tx_lanes);
-			dev_info(ufs->dev, "available lanes rx %u tx %u\n",
+			dev_dbg(ufs->dev, "available lanes rx %u tx %u\n",
 				 ufs->num_rx_lanes, ufs->num_tx_lanes);
 		}
 
 		ufs->mclk_rate = clk_get_rate(ufs->clk_unipro);
 		ret = exynos_ufs_cal(ufs, ufs_cal_pre_link, "pre-link");
-		exynos_ufs_dump_state(ufs, "pre-link");
 		return ret;
 	case POST_CHANGE:
 		return exynos_ufs_cal(ufs, ufs_cal_post_link, "post-link");
@@ -833,7 +765,7 @@ static int exynos_ufs_pwr_change_notify(struct ufs_hba *hba,
 		exynos_ufs_negotiate_pwr_mode(hba, desired, final);
 		return exynos_ufs_cal(ufs, ufs_cal_pre_pmc, "pre-pmc");
 	case POST_CHANGE:
-		dev_info(ufs->dev, "power mode: M(%d) G(%d) L(%d) HS-series(%d)\n",
+		dev_dbg(ufs->dev, "power mode: M(%d) G(%d) L(%d) HS-series(%d)\n",
 			 ufs->act_pmd.mode, ufs->act_pmd.gear,
 			 ufs->act_pmd.lane, ufs->act_pmd.hs_series);
 		/* ufshcd_init_clk_gating() set 150 ms before the link came up */
@@ -841,7 +773,7 @@ static int exynos_ufs_pwr_change_notify(struct ufs_hba *hba,
 		    !ufs->clkgate_delay_set) {
 			ufshcd_clkgate_delay_set(hba->dev, ufs->clkgate_delay_ms);
 			ufs->clkgate_delay_set = true;
-			dev_info(ufs->dev, "clock gating delay %u ms (4.9 LINK_H8_DELAY)\n",
+			dev_dbg(ufs->dev, "clock gating delay %u ms (4.9 LINK_H8_DELAY)\n",
 				 ufs->clkgate_delay_ms);
 		}
 		return exynos_ufs_cal(ufs, ufs_cal_post_pmc, "post-pmc");
@@ -886,23 +818,6 @@ static void exynos_ufs_setup_xfer_req(struct ufs_hba *hba, int tag,
 	struct exynos9810_ufs *ufs = to_exynos_ufs(hba);
 	u32 type = hci_readl(ufs, HCI_UTRL_NEXUS_TYPE);
 
-	if (is_scsi_cmd) {
-		struct scsi_cmnd *cmd = scsi_host_find_tag(hba->host, tag);
-
-		if (cmd) {
-			/* 6.12 keeps the LRBs in hba->lrb[]; scsi_cmd_priv() is 6.13+ */
-			struct ufshcd_lrb *lrbp = &hba->lrb[tag];
-			int len = le16_to_cpu(lrbp->utr_descriptor_ptr->prd_table_length);
-			int segs = hba->quirks & UFSHCD_QUIRK_PRDT_BYTE_GRAN ?
-				   len / (int)ufshcd_sg_entry_size(hba) : len;
-
-			ufs_seg_last = segs;
-			ufs_bytes_last = scsi_bufflen(cmd);
-			if (segs > ufs_seg_max)
-				ufs_seg_max = segs;
-		}
-	}
-
 	if (is_scsi_cmd)
 		type |= BIT(tag);
 	else
@@ -939,19 +854,12 @@ static void exynos_ufs_hibern8_notify(struct ufs_hba *hba, enum uic_cmd_dme cmd,
 
 	int ret = 0;
 
-	if (status == PRE_CHANGE && cmd == UIC_CMD_DME_HIBER_EXIT) {
+	if (status == PRE_CHANGE && cmd == UIC_CMD_DME_HIBER_EXIT)
 		ret = exynos_ufs_cal(ufs, ufs_cal_pre_h8_exit, "pre-h8-exit");
-		WRITE_ONCE(ufs_h8_exit, ufs_h8_exit + 1);
-	} else if (status == POST_CHANGE && cmd == UIC_CMD_DME_HIBER_ENTER) {
+	else if (status == POST_CHANGE && cmd == UIC_CMD_DME_HIBER_ENTER)
 		ret = exynos_ufs_cal(ufs, ufs_cal_post_h8_enter, "post-h8-enter");
-		WRITE_ONCE(ufs_h8_enter, ufs_h8_enter + 1);
-		/* proof of life for the gating path: the 1st, then every 4096th */
-		if (ufs_h8_enter == 1 || !(ufs_h8_enter & 4095))
-			dev_info(ufs->dev, "hibern8 enter #%u (exit %u, CAL errors %u)\n",
-				 ufs_h8_enter, ufs_h8_exit, ufs_h8_cal_err);
-	}
 	if (ret)
-		WRITE_ONCE(ufs_h8_cal_err, ufs_h8_cal_err + 1);
+		dev_err(ufs->dev, "hibern8 CAL failed: %d\n", ret);
 }
 
 static int exynos_ufs_suspend(struct ufs_hba *hba, enum ufs_pm_op pm_op,
@@ -1002,17 +910,17 @@ static int exynos_ufs_device_reset(struct ufs_hba *hba)
 	if (vcc && vcc->reg && regulator_is_enabled(vcc->reg)) {
 		int err = regulator_disable(vcc->reg);
 
-		dev_info(ufs->dev, "vcc off err=%d enabled=%d\n", err,
+		dev_dbg(ufs->dev, "vcc off err=%d enabled=%d\n", err,
 			 regulator_is_enabled(vcc->reg));
 		usleep_range(20000, 21000);
 		err = regulator_enable(vcc->reg);
-		dev_info(ufs->dev, "vcc on err=%d enabled=%d\n", err,
+		dev_dbg(ufs->dev, "vcc on err=%d enabled=%d\n", err,
 			 regulator_is_enabled(vcc->reg));
 		usleep_range(20000, 21000);
 	}
 
 	exynos_ufs_dev_hw_reset(ufs);
-	dev_info(ufs->dev, "device reset done, gpio=%08x\n",
+	dev_dbg(ufs->dev, "device reset done, gpio=%08x\n",
 		 hci_readl(ufs, HCI_GPIO_OUT));
 
 	return 0;
@@ -1075,7 +983,7 @@ static void exynos_ufs_dump_state(struct exynos9810_ufs *ufs, const char *why)
  * Stopping right here keeps that record pointed at the cause, and lets
  * panic= bring the board back to recovery on its own.
  */
-static bool ufs_panic_on_fatal = true;
+static bool ufs_panic_on_fatal;
 module_param_named(panic_on_fatal, ufs_panic_on_fatal, bool, 0644);
 MODULE_PARM_DESC(panic_on_fatal, "stop at the first UFS fatal error");
 
