@@ -95,3 +95,12 @@
 	pinctrl-0 = <&hsi2c_grip_bus>;
 	status = "okay";
 };
+
+/*
+ * UFS.  The bootloader leaves the UNIPRO link trained, so the host only has
+ * to re-program the PHY and bring the link back up.  Inline encryption (the
+ * protector's FMP path) stays off: the driver's non-crypto stubs are no-ops.
+ */
+&ufs {
+	status = "okay";
+};

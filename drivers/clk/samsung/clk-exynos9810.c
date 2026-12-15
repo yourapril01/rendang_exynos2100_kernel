@@ -13,41 +13,50 @@
 #include "clk-exynos-arm64.h"
 
 /* NOTE: Must be equal to the last clock ID increased by one */
-#define CLKS_NR_TOP			(CLK_GOUT_CLKCMU_PERIC1_IP + 1)
+#define CLKS_NR_TOP			(CLK_DOUT_CLKCMU_FSYS0_UFS_EMBD + 1)
 #define CLKS_NR_PERIC0			\
 	(CLK_GOUT_BLK_PERIC0_UID_XIU_P_PERIC0_IPCLKPORT_ACLK + 1)
 #define CLKS_NR_PERIC1			\
 	(CLK_GOUT_BLK_PERIC1_UID_XIU_P_PERIC1_IPCLKPORT_ACLK + 1)
 #define CLKS_NR_PERIS			(CLK_GOUT_BUSIF_TMU_PCLK + 1)
+#define CLKS_NR_FSYS0			\
+	(CLK_GOUT_BLK_FSYS0_UID_UFS_EMBD_IPCLKPORT_I_CLK_UNIPRO + 1)
 
 /* ---- CMU_TOP ------------------------------------------------------------- */
 
 /* Register Offset definitions for CMU_TOP (0x1a240000) */
 #define PLL_LOCKTIME_PLL_SHARED0	0x0004
 #define PLL_LOCKTIME_PLL_SHARED2	0x000c
+#define PLL_LOCKTIME_PLL_SHARED4	0x0014
 #define PLL_CON0_PLL_SHARED0		0x0120
 #define PLL_CON0_PLL_SHARED2		0x0220
+#define PLL_CON0_PLL_SHARED4		0x0320
 #define CLK_CON_MUX_MUX_CLKCMU_PERIC0_BUS	0x10ac
 #define CLK_CON_MUX_MUX_CLKCMU_PERIC0_IP	0x10b0
 #define CLK_CON_MUX_MUX_CLKCMU_PERIC1_BUS	0x10b4
 #define CLK_CON_MUX_MUX_CLKCMU_PERIC1_IP	0x10b8
+#define CLK_CON_MUX_MUX_CLKCMU_FSYS0_UFS_EMBD	0x105c
 #define CLK_CON_DIV_CLKCMU_PERIC0_BUS	0x18b0
 #define CLK_CON_DIV_CLKCMU_PERIC0_IP	0x18b4
 #define CLK_CON_DIV_CLKCMU_PERIC1_BUS	0x18b8
 #define CLK_CON_DIV_CLKCMU_PERIC1_IP	0x18bc
+#define CLK_CON_DIV_CLKCMU_FSYS0_UFS_EMBD	0x1854
 #define CLK_CON_DIV_DIV_PLL_SHARED0_DIV2	0x18d4
 #define CLK_CON_DIV_DIV_PLL_SHARED0_DIV4	0x18dc
 #define CLK_CON_DIV_DIV_PLL_SHARED2_DIV2	0x18ec
+#define CLK_CON_DIV_DIV_PLL_SHARED4_DIV2	0x18f4
 #define CLK_CON_GAT_GATE_CLKCMU_PERIC0_BUS	0x20b8
 #define CLK_CON_GAT_GATE_CLKCMU_PERIC0_IP	0x20bc
 #define CLK_CON_GAT_GATE_CLKCMU_PERIC1_BUS	0x20c0
 #define CLK_CON_GAT_GATE_CLKCMU_PERIC1_IP	0x20c4
+#define CLK_CON_GAT_GATE_CLKCMU_FSYS0_UFS_EMBD	0x2060
 
 static const unsigned long top_clk_regs[] __initconst = {
 	CLK_CON_GAT_GATE_CLKCMU_PERIC0_BUS,
 	CLK_CON_GAT_GATE_CLKCMU_PERIC0_IP,
 	CLK_CON_GAT_GATE_CLKCMU_PERIC1_BUS,
 	CLK_CON_GAT_GATE_CLKCMU_PERIC1_IP,
+	CLK_CON_GAT_GATE_CLKCMU_FSYS0_UFS_EMBD,
 };
 
 static const struct samsung_pll_rate_table pll_shared0_rate_table[] __initconst = {
@@ -58,6 +67,15 @@ static const struct samsung_pll_rate_table pll_shared2_rate_table[] __initconst 
 	PLL_35XX_RATE(26 * MHZ, 800000000U, 400, 13, 0),
 };
 
+/*
+ * The vendor code calls this block PLL_1018X; its CON0 layout (M at 16:25,
+ * P at 8:13, S at 0:2, ENABLE at 31, STABLE at 29) is the same one the
+ * pll_1417x ops program, so reuse them.
+ */
+static const struct samsung_pll_rate_table pll_shared4_rate_table[] __initconst = {
+	PLL_35XX_RATE(26 * MHZ, 672000000U, 336, 13, 0),
+};
+
 static const struct samsung_pll_clock top_pll_clks[] __initconst = {
 	PLL(pll_1417x, CLK_FOUT_PLL_SHARED0, "fout_pll_shared0", "oscclk",
 	    PLL_LOCKTIME_PLL_SHARED0, PLL_CON0_PLL_SHARED0,
@@ -65,6 +83,9 @@ static const struct samsung_pll_clock top_pll_clks[] __initconst = {
 	PLL(pll_1417x, CLK_FOUT_PLL_SHARED2, "fout_pll_shared2", "oscclk",
 	    PLL_LOCKTIME_PLL_SHARED2, PLL_CON0_PLL_SHARED2,
 	    pll_shared2_rate_table),
+	PLL(pll_1417x, CLK_FOUT_PLL_SHARED4, "fout_pll_shared4", "oscclk",
+	    PLL_LOCKTIME_PLL_SHARED4, PLL_CON0_PLL_SHARED4,
+	    pll_shared4_rate_table),
 };
 
 /* List of parent clocks for Muxes in CMU_TOP */
@@ -76,6 +97,10 @@ PNAME(mout_clkcmu_peric1_bus_p)	= { "dout_pll_shared0_div4",
 				    "dout_pll_shared2_div2" };
 PNAME(mout_clkcmu_peric1_ip_p)	= { "dout_pll_shared0_div4",
 				    "dout_pll_shared2_div2" };
+PNAME(mout_clkcmu_fsys0_ufs_embd_p)	= { "oscclk",
+					    "dout_pll_shared0_div4",
+					    "dout_pll_shared2_div2",
+					    "dout_pll_shared4_div2" };
 
 static const struct samsung_mux_clock top_mux_clks[] __initconst = {
 	MUX(CLK_MOUT_CLKCMU_PERIC0_BUS, "mout_clkcmu_peric0_bus",
@@ -90,6 +115,9 @@ static const struct samsung_mux_clock top_mux_clks[] __initconst = {
 	MUX(CLK_MOUT_CLKCMU_PERIC1_IP, "mout_clkcmu_peric1_ip",
 	    mout_clkcmu_peric1_ip_p,
 	    CLK_CON_MUX_MUX_CLKCMU_PERIC1_IP, 0, 1),
+	MUX(CLK_MOUT_CLKCMU_FSYS0_UFS_EMBD, "mout_clkcmu_fsys0_ufs_embd",
+	    mout_clkcmu_fsys0_ufs_embd_p,
+	    CLK_CON_MUX_MUX_CLKCMU_FSYS0_UFS_EMBD, 0, 2),
 };
 
 static const struct samsung_div_clock top_div_clks[] __initconst = {
@@ -114,6 +142,12 @@ static const struct samsung_div_clock top_div_clks[] __initconst = {
 	DIV(CLK_DOUT_PLL_SHARED2_DIV2, "dout_pll_shared2_div2",
 	    "fout_pll_shared2",
 	    CLK_CON_DIV_DIV_PLL_SHARED2_DIV2, 0, 1),
+	DIV(CLK_DOUT_PLL_SHARED4_DIV2, "dout_pll_shared4_div2",
+	    "fout_pll_shared4",
+	    CLK_CON_DIV_DIV_PLL_SHARED4_DIV2, 0, 1),
+	DIV(CLK_DOUT_CLKCMU_FSYS0_UFS_EMBD, "dout_clkcmu_fsys0_ufs_embd",
+	    "gate_clkcmu_fsys0_ufs_embd",
+	    CLK_CON_DIV_CLKCMU_FSYS0_UFS_EMBD, 0, 3),
 };
 
 static const struct samsung_gate_clock top_gate_clks[] __initconst = {
@@ -129,6 +163,9 @@ static const struct samsung_gate_clock top_gate_clks[] __initconst = {
 	GATE(CLK_GOUT_CLKCMU_PERIC1_IP, "gout_clkcmu_peric1_ip",
 	     "mout_clkcmu_peric1_ip",
 	     CLK_CON_GAT_GATE_CLKCMU_PERIC1_IP, 21, 0, 0),
+	GATE(CLK_GATE_CLKCMU_FSYS0_UFS_EMBD, "gate_clkcmu_fsys0_ufs_embd",
+	     "mout_clkcmu_fsys0_ufs_embd",
+	     CLK_CON_GAT_GATE_CLKCMU_FSYS0_UFS_EMBD, 21, 0, 0),
 };
 
 static const struct samsung_cmu_info top_cmu_info __initconst = {
@@ -1324,3 +1361,55 @@ static void __init exynos9810_cmu_peris_init(struct device_node *np)
 /* Register CMU_PERIS early, as it provides the MCT PCLK */
 CLK_OF_DECLARE(exynos9810_cmu_peris, "samsung,exynos9810-cmu-peris",
 	       exynos9810_cmu_peris_init);
+
+/* ---- CMU_FSYS0 ----------------------------------------------------------- */
+
+/*
+ * Only the UFS branch is modelled: the roots (mux, gate, divider, PLL) live
+ * in CMU_TOP, this block owns the per-IP user mux and the UNIPRO output gate.
+ */
+/* Register Offset definitions for CMU_FSYS0 (0x11000000) */
+#define PLL_CON0_MUX_CLKCMU_FSYS0_UFS_EMBD_USER			0x0180
+#define CLK_CON_GAT_GOUT_BLK_FSYS0_UID_UFS_EMBD_IPCLKPORT_I_CLK_UNIPRO	0x205c
+
+static const unsigned long fsys0_clk_regs[] __initconst = {
+	CLK_CON_GAT_GOUT_BLK_FSYS0_UID_UFS_EMBD_IPCLKPORT_I_CLK_UNIPRO,
+};
+
+/* List of parent clocks for Muxes in CMU_FSYS0 */
+PNAME(mout_clkcmu_fsys0_ufs_embd_user_p)	= { "oscclk",
+						    "dout_clkcmu_fsys0_ufs_embd" };
+
+static const struct samsung_mux_clock fsys0_mux_clks[] __initconst = {
+	MUX(CLK_MOUT_CLKCMU_FSYS0_UFS_EMBD_USER,
+	    "mout_clkcmu_fsys0_ufs_embd_user",
+	    mout_clkcmu_fsys0_ufs_embd_user_p,
+	    PLL_CON0_MUX_CLKCMU_FSYS0_UFS_EMBD_USER, 4, 1),
+};
+
+static const struct samsung_gate_clock fsys0_gate_clks[] __initconst = {
+	GATE(CLK_GOUT_BLK_FSYS0_UID_UFS_EMBD_IPCLKPORT_I_CLK_UNIPRO,
+	     "gout_blk_fsys0_uid_ufs_embd_ipclkport_i_clk_unipro",
+	     "mout_clkcmu_fsys0_ufs_embd_user",
+	     CLK_CON_GAT_GOUT_BLK_FSYS0_UID_UFS_EMBD_IPCLKPORT_I_CLK_UNIPRO,
+	     21, 0, 0),
+};
+
+static const struct samsung_cmu_info fsys0_cmu_info __initconst = {
+	.mux_clks		= fsys0_mux_clks,
+	.nr_mux_clks		= ARRAY_SIZE(fsys0_mux_clks),
+	.gate_clks		= fsys0_gate_clks,
+	.nr_gate_clks		= ARRAY_SIZE(fsys0_gate_clks),
+	.nr_clk_ids		= CLKS_NR_FSYS0,
+	.clk_regs		= fsys0_clk_regs,
+	.nr_clk_regs		= ARRAY_SIZE(fsys0_clk_regs),
+};
+
+static void __init exynos9810_cmu_fsys0_init(struct device_node *np)
+{
+	exynos_arm64_register_cmu(NULL, np, &fsys0_cmu_info);
+}
+
+/* Register CMU_FSYS0 early, as it provides the UFS UNIPRO clock */
+CLK_OF_DECLARE(exynos9810_cmu_fsys0, "samsung,exynos9810-cmu-fsys0",
+	       exynos9810_cmu_fsys0_init);

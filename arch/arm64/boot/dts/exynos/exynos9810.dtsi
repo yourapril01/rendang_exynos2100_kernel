@@ -243,6 +243,16 @@
 				      "dout_pll_shared2_div2";
 		};
 
+		cmu_fsys0: clock-controller@11000000 {
+			compatible = "samsung,exynos9810-cmu-fsys0";
+			reg = <0x11000000 0x8000>;
+			#clock-cells = <1>;
+
+			clocks = <&oscclk>,
+				 <&cmu_top CLK_DOUT_CLKCMU_FSYS0_UFS_EMBD>;
+			clock-names = "oscclk", "dout_clkcmu_fsys0_ufs_embd";
+		};
+
 		timer@10040000 {
 			compatible = "samsung,exynos9810-mct",
 				     "samsung,exynos4210-mct";
@@ -320,6 +330,43 @@
 			compatible = "samsung,exynos9810-pinctrl";
 			reg = <0x11050000 0x1000>;
 			interrupts = <GIC_SPI 243 IRQ_TYPE_LEVEL_HIGH>;
+		};
+
+		/*
+		 * FSYS0 system registers.  Bit 8/9 of the word at +0x700 is the
+		 * IO-coherency enable the UFS host has to agree with its
+		 * dma-coherent property.
+		 */
+		sysreg_fsys0: syscon@11010000 {
+			compatible = "samsung,exynos9810-sysreg", "syscon";
+			reg = <0x11010000 0x1000>;
+		};
+
+		/*
+		 * UFS host.  The UNIPRO/PMA programming is internal to the
+		 * driver; the protector window is mapped but only its
+		 * "non-secure" register range is touched.
+		 */
+		ufs: ufs@11120000 {
+			compatible = "samsung,exynos9810-ufs";
+			reg = <0x11120000 0x200>,
+			      <0x11121100 0x200>,
+			      <0x11110000 0x8000>,
+			      <0x11130000 0x100>,
+			      <0x11124000 0x800>;
+			reg-names = "hci", "vs_hci", "unipro", "ufsp", "pma";
+			interrupts = <GIC_SPI 242 IRQ_TYPE_LEVEL_HIGH>;
+			hw-rev = <5>;
+			samsung,pmd-attr-lane = /bits/ 8 <2>;
+			samsung,pmd-attr-gear = /bits/ 8 <3>;
+			clocks = <&cmu_top CLK_GATE_CLKCMU_FSYS0_UFS_EMBD>,
+				 <&cmu_fsys0 CLK_GOUT_BLK_FSYS0_UID_UFS_EMBD_IPCLKPORT_I_CLK_UNIPRO>;
+			clock-names = "GATE_UFS_EMBD", "UFS_EMBD";
+			freq-table-hz = <0 0>, <0 0>;
+			samsung,pmu-syscon = <&pmu_system_controller 0x724>;
+			samsung,sysreg = <&sysreg_fsys0 0x700 0x300 0x300>;
+			dma-coherent;
+			status = "disabled";
 		};
 
 		pinctrl_fsys1: pinctrl@11430000 {
