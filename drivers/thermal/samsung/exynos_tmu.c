@@ -247,19 +247,22 @@ static void sanitize_temp_error(struct exynos_tmu_data *data, u32 trim_info)
 		(data->soc == SOC_ARCH_EXYNOS9810) ? EXYNOS9810_TRIMINFO_85_SHIFT
 						   : EXYNOS_TRIMINFO_85_SHIFT;
 
+	/*
+	 * Both trim points use the same code width: Exynos7 and Exynos9810
+	 * encode temperatures as 9-bit codes, so masking the second point
+	 * with the legacy 8-bit mask would truncate any code with bit 8 set.
+	 */
 	data->temp_error1 = trim_info & tmu_temp_mask;
-	data->temp_error2 = ((trim_info >> trim85_shift) &
-				EXYNOS_TMU_TEMP_MASK);
+	data->temp_error2 = (trim_info >> trim85_shift) & tmu_temp_mask;
 
 	if (!data->temp_error1 ||
 	    (data->min_efuse_value > data->temp_error1) ||
 	    (data->temp_error1 > data->max_efuse_value))
-		data->temp_error1 = data->efuse_value & EXYNOS_TMU_TEMP_MASK;
+		data->temp_error1 = data->efuse_value & tmu_temp_mask;
 
 	if (!data->temp_error2)
-		data->temp_error2 =
-			(data->efuse_value >> trim85_shift) &
-			EXYNOS_TMU_TEMP_MASK;
+		data->temp_error2 = (data->efuse_value >> trim85_shift) &
+				    tmu_temp_mask;
 }
 
 static int exynos_tmu_initialize(struct platform_device *pdev)
