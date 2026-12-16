@@ -1,0 +1,8 @@
+# Static aarch64 busybox for the crownlte first-boot initramfs.
+#
+# Read as key=value data by scripts/fetch-initramfs-busybox.sh.  The archive
+# member bin/busybox.static is installed as initramfs/crownlte/bin/busybox;
+# it is not stored in this tree.
+busybox_url=https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64/busybox-static-1.37.0-r15.apk
+busybox_apk_sha256=47e3f057ab7742f95245a61d9bd0908f67bcb5660777b9dbab03de1c8eb51b76
+busybox_bin_sha256=4f4db88a0875e654b472f4e4c40078c64ff9d8eee484501fc2f314619b1b2971

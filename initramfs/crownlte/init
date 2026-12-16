@@ -1,0 +1,19 @@
+#!/bin/busybox sh
+# SPDX-License-Identifier: GPL-2.0
+
+/bin/busybox --install -s /bin
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+
+# devtmpfs is usually already mounted by the kernel; the rest is ours.
+mkdir -p /dev/pts
+mount -t proc proc /proc 2>/dev/null || true
+mount -t sysfs sysfs /sys 2>/dev/null || true
+mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
+mount -t devpts devpts /dev/pts 2>/dev/null || true
+
+echo "CROWNLTE_FIRSTBOOT: initramfs up"
+uname -a
+cat /proc/cmdline
+echo
+
+exec setsid cttyhack sh
