@@ -8,5 +8,6 @@ dtb-$(CONFIG_ARCH_EXYNOS) += \
 	exynos7885-jackpotlte.dtb	\
 	exynos850-e850-96.dtb		\
 	exynos9810-crownlte.dtb		\
+	exynos9810-crownlte-firstboot.dtb	\
 	exynosautov9-sadk.dtb		\
 	exynosautov920-sadk.dtb
