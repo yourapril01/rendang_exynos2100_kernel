@@ -30,8 +30,9 @@ is relative and only resolves for an in-tree build.
 The script packs three files into `<output-dir>`: `dtbh.img` (the DTBH v2
 table for the given device tree), `Image.samsung` (kernel plus DTBH, see
 below), and `boot.img`. It also writes `dtbh.json` with the identity table it
-read back from the container. It refuses to pack when the `Image` would reach
-the ramdisk load address, or when the initramfs has no `bin/busybox`.
+read back from the container. It refuses to write a `boot.img` larger than the
+BOOT partition, or to pack an initramfs that has no `bin/busybox` or predates
+the busybox the fetch script installed.
 
 Boot image layout
 -----------------
@@ -49,6 +50,12 @@ field, so the packer only accepts `--header_version 0`.
 `+0x1000000`, second stage `+0xf00000` and tags `+0x100`, with 2048-byte
 pages. The command line is defined once in the script and must match
 `/chosen/bootargs` in the device tree.
+
+Those header addresses are legacy Samsung fields, not physical addresses, so
+they do not bound the kernel size. The limit is the BOOT partition,
+57671680 bytes in Lineage's `exynos9810-common`; the script refuses to write a
+`boot.img` larger than that minus one page of slack, and the CI verifier
+checks the finished image against the same number.
 
 The SHA-1 image ID covers each component and its little-endian size, with a
 zero size for an absent second stage.

@@ -25,12 +25,15 @@ for f in "$packer" "$image" "$dtb" "$ramdisk"; do
 	[ -f "$f" ] || { echo "make-bootimg: missing $f" >&2; exit 1; }
 done
 
-# The bootloader loads the ramdisk over the kernel, so the Image has to stay
-# below ramdisk_addr.
+# The header addresses are legacy fields, not physical addresses, so the limit
+# is the BOOT partition: 57671680 bytes in Lineage's exynos9810-common. Keep one
+# page of slack for the bootloader.
+partition=57671680
+limit=$((partition - 2048))
+
 ksize=$(wc -c < "$image")
-limit=$((0x1000000 - 0x8000))
 [ "$ksize" -le "$limit" ] || {
-	echo "make-bootimg: Image is $ksize bytes, ramdisk follows at $limit" >&2
+	echo "make-bootimg: Image alone is $ksize bytes, BOOT partition is $partition" >&2
 	exit 1
 }
 
@@ -57,4 +60,11 @@ python3 "$packer" --kernel "$outdir/Image.samsung" --ramdisk "$ramdisk" \
 	--board crownlte --cmdline "$cmdline" -o "$outdir/boot.img" --id
 
 python3 "$packer" inspect "$outdir/Image.samsung" > "$outdir/dtbh.json"
+
+size=$(wc -c < "$outdir/boot.img")
+[ "$size" -le "$limit" ] || {
+	rm -f "$outdir/boot.img" "$outdir/Image.samsung"
+	echo "make-bootimg: boot.img is $size bytes, BOOT partition is $partition" >&2
+	exit 1
+}
 echo "make-bootimg: wrote $outdir/boot.img"
