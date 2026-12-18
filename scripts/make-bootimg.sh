@@ -19,7 +19,7 @@ packer="$srctree/scripts/samsung_bootimg.py"
 image="$objtree/arch/arm64/boot/Image"
 ramdisk="$objtree/usr/initramfs_data.cpio"
 
-cmdline="earlycon=exynos4210,0x10440000 console=ttySAC0,115200n8 rdinit=/init ignore_loglevel keep_bootcon maxcpus=1"
+cmdline="earlycon=exynos4210,0x10440000 console=ttySAC0,115200n8 rdinit=/init ignore_loglevel keep_bootcon maxcpus=1 panic=10"
 
 for f in "$packer" "$image" "$dtb" "$ramdisk"; do
 	[ -f "$f" ] || { echo "make-bootimg: missing $f" >&2; exit 1; }

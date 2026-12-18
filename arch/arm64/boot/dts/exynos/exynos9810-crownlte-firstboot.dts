@@ -34,7 +34,7 @@
 	};
 
 	chosen {
-		bootargs = "earlycon=exynos4210,0x10440000 console=ttySAC0,115200n8 rdinit=/init ignore_loglevel keep_bootcon maxcpus=1";
+		bootargs = "earlycon=exynos4210,0x10440000 console=ttySAC0,115200n8 rdinit=/init ignore_loglevel keep_bootcon maxcpus=1 panic=10";
 	};
 
 	reserved-memory {

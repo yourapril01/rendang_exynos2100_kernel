@@ -16,4 +16,7 @@ uname -a
 cat /proc/cmdline
 echo
 
+# Without a display driver the panel keeps the bootloader splash, so
+# announce a userspace boot by rebooting after a delay.
+(sleep 20; reboot -f) &
 exec setsid cttyhack sh
