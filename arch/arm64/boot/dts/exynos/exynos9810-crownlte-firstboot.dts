@@ -19,11 +19,19 @@
 	model_info-hw_rev_end = <255>;
 
 	/*
-	 * The bootloader supplies the RAM map.  The compiled-in node in the
-	 * board file describes a flat 6 GiB window, which does not match the
-	 * banks this SoC reports, so drop it instead of merging both.
+	 * Only the five banks below are RAM.  The flat 6 GiB window in the
+	 * board file includes the holes owned by firmware and the modem.  The
+	 * stock build gets this map from Samsung's DTB tooling; state it here
+	 * so the kernel does not depend on the bootloader to supply it.
 	 */
-	/delete-node/ memory@80000000;
+	memory@80000000 {
+		device_type = "memory";
+		reg = <0x0 0x80000000 0x3c800000>,
+		      <0x0 0xc0000000 0x20000000>,
+		      <0x0 0xe1900000 0x1e700000>,
+		      <0x8 0x80000000 0x80000000>,
+		      <0x9 0x00000000 0x80000000>;
+	};
 
 	chosen {
 		bootargs = "earlycon=exynos4210,0x10440000 console=ttySAC0,115200n8 rdinit=/init ignore_loglevel keep_bootcon maxcpus=1";
